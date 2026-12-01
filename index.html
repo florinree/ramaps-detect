@@ -110,6 +110,15 @@
   <input id="histOp" type="range" min="0" max="1" step="0.05" value="0.6">
   <p class="small" id="histNote"></p>
 
+  <div id="ownerMaps" style="display:none">
+    <label class="small" style="margin-top:14px;display:block">🔒 Hărțile mele (doar contul florinree)</label>
+    <div id="myMapList" class="seg histseg" style="flex-wrap:wrap"></div>
+    <input id="myMapName" type="text" placeholder="Nume (ex: Harta 1870)" autocomplete="off" style="margin-top:6px">
+    <input id="myMapUrl" type="text" placeholder="https://.../{z}/{x}/{y}.png sau .jpg" autocomplete="off" style="margin-top:6px">
+    <button id="myMapAdd" class="ghost" style="margin-top:6px">➕ Salvează harta la contul meu</button>
+    <p class="small">Lipește adresa unei hărți (șablon cu {z}/{x}/{y}). Rămâne salvată doar la contul tău.</p>
+  </div>
+
   <label class="small" style="margin-top:14px;display:block">Hărți premium (plătite)</label>
   <div id="premStatus" class="small premst">—</div>
   <div class="seg premseg" id="premSeg"></div>

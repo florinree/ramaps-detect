@@ -824,7 +824,7 @@ async function main(){
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
   $("#btnPredict").onclick = predict;
-  $("#btnLayer").onclick = () => { premRender(); show("#panelLayers"); };
+  $("#btnLayer").onclick = () => { premRender(); renderMyMaps(); show("#panelLayers"); };
   // SOS
   $("#btnSos").onclick = openSos; if ($("#btnCar")) $("#btnCar").onclick = markCar;
   wireSosSlide();
@@ -873,6 +873,32 @@ async function main(){
   }
   document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
   $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
+  // ---- Hărțile mele (private, doar contul florinree) ----
+  function ownerMapsAllowed(){ return ((Net.user || "").trim().toLowerCase() === "florinree"); }
+  function myMaps(){ try{ return JSON.parse(localStorage.getItem("rm_mymaps") || "[]"); }catch(e){ return []; } }
+  function saveMyMaps(a){ try{ localStorage.setItem("rm_mymaps", JSON.stringify(a)); }catch(e){} }
+  function renderMyMaps(){
+    const sec = $("#ownerMaps"); if (!sec) return;
+    const ok = ownerMapsAllowed();
+    sec.style.display = ok ? "" : "none";
+    if (!ok) return;
+    const list = $("#myMapList"); const arr = myMaps();
+    list.innerHTML = arr.length
+      ? arr.map((m, i) => `<button class="mmsel" data-mm="${i}">${esc(m.name)} <span class="mmx" data-del="${i}">\u2715</span></button>`).join("")
+      : "<div class='small'>(nicio hartă salvată încă)</div>";
+    list.querySelectorAll(".mmsel").forEach(b => b.onclick = (ev) => {
+      if (ev.target && ev.target.classList.contains("mmx")){ const a = myMaps(); a.splice(+ev.target.dataset.del, 1); saveMyMaps(a); renderMyMaps(); return; }
+      const m = myMaps()[+b.dataset.mm]; if (m){ $("#histUrl").value = m.url; setHist(null, m.url); $("#histNote").textContent = m.name + " · harta ta."; }
+    });
+  }
+  if ($("#myMapAdd")) $("#myMapAdd").onclick = () => {
+    const name = ($("#myMapName").value || "").trim() || "Harta mea";
+    const url = ($("#myMapUrl").value || "").trim();
+    if (!/\{z\}.*\{x\}.*\{y\}/.test(url)){ toast("Adresa trebuie să conțină {z}/{x}/{y}."); return; }
+    const a = myMaps(); a.push({ name, url }); saveMyMaps(a);
+    $("#myMapName").value = ""; $("#myMapUrl").value = "";
+    renderMyMaps(); toast("Harta a fost salvată la contul tău.");
+  };
   $("#histOp").oninput = e => setBlend(+e.target.value);
   $("#blend").oninput = e => setBlend(+e.target.value);
   $("#ovMove").onclick = () => { if (!requirePlan("overlay")) return; const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi." : "Poziția hărții vechi blocată."); };

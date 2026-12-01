@@ -128,6 +128,9 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .paycard ul{margin:4px 0 10px 16px;padding:0}
 .paycard ul li{margin:2px 0}
 .paycard button{width:100%;margin-top:4px}
+#ownerMaps input{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+.mmsel .mmx{margin-left:6px;opacity:.75;font-weight:800}
+.mmsel .mmx:hover{opacity:1;color:#ff6b6b}
 .impbtn{flex:1;min-width:120px;text-align:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}
 
 /* cont + prieteni + mesaje */
