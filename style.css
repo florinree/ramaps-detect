@@ -120,9 +120,20 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 #blendBar .ovbtn.on{background:#c06bff;border-color:#9a3df0;color:#fff}
 #blendBar .ovbtn.ovmove{background:#7a33d0;border:1px solid #c06bff;color:#fff;font-weight:700;font-size:15px;padding:9px 15px;white-space:nowrap}
 #blendBar .ovbtn.ovmove.on{background:#c06bff;border-color:#fff;box-shadow:0 0 0 3px rgba(192,107,255,.45)}
+.payt{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}
+.paycard{flex:1;min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
+.paycard.best{border-color:#c06bff;box-shadow:0 0 0 2px rgba(192,107,255,.25)}
+.payh{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:4px}
+.payh b{font-size:18px;color:#c06bff}
+.paycard ul{margin:4px 0 10px 16px;padding:0}
+.paycard ul li{margin:2px 0}
+.paycard button{width:100%;margin-top:4px}
 .impbtn{flex:1;min-width:120px;text-align:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}
 
 /* cont + prieteni + mesaje */
+#btnToCar{position:fixed;left:14px;top:calc(env(safe-area-inset-top) + 236px);height:40px;padding:0 14px;border-radius:20px;
+  background:rgba(22,26,34,.92);border:1px solid var(--line);color:var(--text);font-size:14px;font-weight:600;
+  display:flex;align-items:center;gap:4px;box-shadow:0 2px 10px rgba(0,0,0,.5);z-index:16}
 #btnCar{position:fixed;left:14px;top:calc(env(safe-area-inset-top) + 176px);width:52px;height:52px;border-radius:50%;
   background:rgba(22,26,34,.92);border:1px solid var(--line);font-size:24px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 2px 10px rgba(0,0,0,.5);z-index:16}

@@ -109,13 +109,42 @@ function checkProximity(lat, lng){
 }
 
 // ---------- scanare ----------
+// ====== Licențiere (DORMANT — plata NU e activată; se aprinde din PAYWALL.enabled) ======
+const PAYWALL = { enabled: false };                 // pune true când vrei să pornești plata
+const PRICES = { basic: "€9.99", full: "€29.99" };  // plată unică
+const CHECKOUT = { basic: "", full: "" };           // link-urile Lemon Squeezy (le pui la activare)
+// ce treaptă cere fiecare funcție: "basic" = și la €9.99, "full" = doar la €29.99
+const FEATURES = { maps_hist:"basic", receive_tracks:"basic", car:"full", return_home:"full", save_tracks:"full", send_tracks:"full", predict:"full", overlay:"full", stats_adv:"full" };
+function currentPlan(){ try{ return localStorage.getItem("rm_plan") || "none"; }catch(e){ return "none"; } }
+function trialLeftMs(){ try{ const t = +localStorage.getItem("rm_install") || Date.now(); return 10*24*3600*1000 - (Date.now() - t); }catch(e){ return 0; } }
+function can(feat){
+  if (!PAYWALL.enabled) return true;                // DORMANT: totul permis
+  if (trialLeftMs() > 0) return true;               // în trial (10 zile): tot deblocat
+  const plan = currentPlan(), need = FEATURES[feat] || "full";
+  if (plan === "full") return true;
+  if (plan === "basic") return need === "basic";
+  return false;
+}
+function requirePlan(feat){ if (can(feat)) return true; showPay(feat); return false; }
+function showPay(feat){
+  const el = document.getElementById("panelPay"); if (!el) return;
+  const left = trialLeftMs(), days = Math.max(0, Math.ceil(left/86400000));
+  const info = document.getElementById("payInfo");
+  if (info) info.textContent = left > 0 ? ("Probă gratuită: încă " + days + " zile cu tot inclus.") : "Perioada de probă s-a terminat. Alege o variantă ca să continui.";
+  el.classList.add("show");
+}
+function buyPlan(tier){ const url = CHECKOUT[tier]; if (url){ location.href = url; } else { toast("Plata nu e activată încă."); } }
+
 async function toggleScan(){
   if (App.scanning){
     App.scanning = false; const s = App.session; s.end = Date.now();
-    await DB.put("sessions", s);
-    // adaugă punctele în grila de zone scanate (pentru viitor)
-    s.points.forEach(p => addToGrid(p.lat, p.lng));
-    App.sessions.push(s); App.session = null;
+    if (can("save_tracks")){
+      await DB.put("sessions", s);
+      // adaugă punctele în grila de zone scanate (pentru viitor)
+      s.points.forEach(p => addToGrid(p.lat, p.lng));
+      App.sessions.push(s);
+    }
+    App.session = null;
     releaseWake();
     setScanUI(false); const sw = Math.round(s.distance * 2);
     toast("Scanare oprită · " + fmtLen(s.distance) + " · ~" + sw + " balansuri");
@@ -229,6 +258,7 @@ function clusterFinds(finds, radius){
   return clusters;
 }
 function predict(){
+  if (!requirePlan("predict")) return;
   App.showHeat = !App.showHeat;
   $("#btnPredict").classList.toggle("on", App.showHeat);
   if (!App.showHeat){ App.predict = null; App.map.render(); return; }
@@ -335,8 +365,9 @@ function updateReturnGuidance(lat, lng){
 }
 
 // ---------- întoarcere la punctul de plecare (pe la obiecte) ----------
-function markCar(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); localStorage.setItem("dj_car", JSON.stringify(App.pos)); }catch(e){} if (App.map) App.map.render(); toast("🚗 Mașina / plecarea marcată aici."); }
+function markCar(){ if (!requirePlan("car")) return; if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); localStorage.setItem("dj_car", JSON.stringify(App.pos)); }catch(e){} if (App.map) App.map.render(); toast("🚗 Mașina / plecarea marcată aici."); }
 function markStart(){ markCar(); }
+function goToCar(){ if (!requirePlan("car")) return; let c = null; try{ c = JSON.parse(localStorage.getItem("dj_car") || "null"); }catch(e){} if (!c) c = App.start; if (c){ navigateTo({lat: c.lat, lng: c.lng, name: "mașină"}); } else { toast("Marchează întâi mașina (🚗)."); } }
 function buildHomeRoute(){
   if (!App.pos || !App.start) return null;
   const F = localFrame(App.pos.lat, App.pos.lng);
@@ -349,6 +380,7 @@ function buildHomeRoute(){
   return {path, dist, finds: wp.length};
 }
 function startHome(){
+  if (!requirePlan("return_home")) return;
   if (!App.start){ toast("Marchează întâi plecarea (sau pornește o scanare)."); return; }
   if (App.returning) stopReturn();
   const r = buildHomeRoute(); if (!r){ toast("Aștept GPS…"); return; }
@@ -705,7 +737,7 @@ async function loadInbox(markSeen){
       <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.track ? "ți-a trimis un traseu" : (m.note || ""))}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
       <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}${m.track ? `<button data-track="${m.id}">⤓ traseu</button>` : ""}</div></div>`).join("") : "<div class='small'>(niciun mesaj primit)</div>";
     $("#inboxList").querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); });
-    $("#inboxList").querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { try{ b.disabled = true; const j = await api("/track/" + b.dataset.track); await importTrackText(j.gpx); hide("#panelNet"); }catch(e){ toast(e.message); } b.disabled = false; });
+    $("#inboxList").querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { if (!requirePlan("receive_tracks")) return; try{ b.disabled = true; const j = await api("/track/" + b.dataset.track); await importTrackText(j.gpx); hide("#panelNet"); }catch(e){ toast(e.message); } b.disabled = false; });
     updateBadge(inb.unseen || 0);
     if (markSeen && inb.unseen){ for (const m of Net.inbox.filter(x => !x.seen)) api("/seen", "POST", { id: m.id }).catch(() => {}); }
   }catch(e){}
@@ -729,6 +761,7 @@ function openSend(find){
   show("#panelSend");
 }
 async function doSend(to){
+  if (!requirePlan("send_tracks")) return;
   if (!_sendFind) return;
   try{ await api("/send", "POST", { to, note: _sendFind.note || "", lat: _sendFind.lat, lng: _sendFind.lng, image: _sendFind.photo || null });
     hide("#panelSend"); toast("Trimis către " + to + "."); _sendFind = null;
@@ -767,6 +800,7 @@ function pickFindFor(to){
   });
 }
 async function doSendTrack(to){
+  if (!requirePlan("send_tracks")) return;
   if (!_sendTrack) return;
   try{ await api("/sendtrack", "POST", { to, note: "traseu", gpx: _sendTrack });
     hide("#panelSend"); toast("Traseu trimis către " + to + "."); _sendTrack = null;
@@ -798,6 +832,10 @@ async function main(){
   $("#sosSms").onclick = sosSms;
   $("#sosCopy").onclick = sosCopy;
   // cont + prieteni + mesaje
+  try{ if (!localStorage.getItem("rm_install")) localStorage.setItem("rm_install", Date.now()); }catch(e){}
+  if ($("#payBasic")) $("#payBasic").textContent = PRICES.basic;
+  if ($("#payFull")) $("#payFull").textContent = PRICES.full;
+  document.querySelectorAll("#panelPay [data-buy]").forEach(b => b.onclick = () => buyPlan(b.dataset.buy));
   netLoad();
   $("#btnNet").onclick = () => { show("#panelNet"); netRender(); };
   $("#tabLogin").onclick = () => { $("#tabLogin").classList.add("on"); $("#tabReg").classList.remove("on"); $("#formLogin").style.display = ""; $("#formReg").style.display = "none"; };
@@ -837,7 +875,7 @@ async function main(){
   $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
   $("#histOp").oninput = e => setBlend(+e.target.value);
   $("#blend").oninput = e => setBlend(+e.target.value);
-  $("#ovMove").onclick = () => { const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi." : "Poziția hărții vechi blocată."); };
+  $("#ovMove").onclick = () => { if (!requirePlan("overlay")) return; const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi." : "Poziția hărții vechi blocată."); };
   $("#ovReset").onclick = () => { App.map.resetOverlayOffset(); toast("Poziția hărții vechi resetată."); };
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
@@ -848,8 +886,7 @@ async function main(){
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
   $("#impTrack").onchange = importTrack;
-  $("#navCar").onclick = markCar;
-  $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
+  if ($("#btnToCar")) $("#btnToCar").onclick = goToCar;
 
   startGps(); enableCompass(); premInit();
   setInterval(() => { if (App.scanning) App.map.render(); }, 1000);
@@ -859,5 +896,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack};
+window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack};
 window.__prem = Prem;
