@@ -837,6 +837,12 @@ const COUNTRY_MAPS = {
 // hartă sovietică gratuită care acoperă toată Europa (nakarte, server terț, TMS) — se adaugă la orice țară
 // LA LANSAREA CU PLATĂ: aici adăugăm hărțile detaliate Arcanum (cu licență plătită).
 const EU_WIDE = [ { name: "Sovietică 1:500k (toată Europa)", url: "https://tiles.nakarte.me/topo500/{z}/{x}/{-y}", src: "nakarte · server terț" } ];
+// hărți private, vizibile DOAR pentru contul florinree (eHarta, gratuite)
+const OWNER_PRESETS = [
+  { name: "Sovietică 1:100k", url: _EH + "mozaic_soviet100k" + _EHZ, src: "eHarta" },
+  { name: "Sovietică 1:100k (Marea Neagră / SE)", url: _EH + "mozaic_soviet_100k_marea_neagra" + _EHZ, src: "eHarta" },
+  { name: "Sovietică 1:200k", url: _EH + "mozaic_soviet_200k" + _EHZ, src: "eHarta" }
+];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
 
@@ -924,10 +930,13 @@ async function main(){
     sec.style.display = ok ? "" : "none";
     if (!ok) return;
     const list = $("#myMapList"); const arr = myMaps();
-    list.innerHTML = arr.length
+    const presetHtml = OWNER_PRESETS.map((m, i) => `<button class="mmsel mmpre" data-mp="${i}">${esc(m.name)}</button>`).join("");
+    const savedHtml = arr.length
       ? arr.map((m, i) => `<button class="mmsel" data-mm="${i}">${esc(m.name)} <span class="mmx" data-del="${i}">\u2715</span></button>`).join("")
-      : "<div class='small'>(nicio hartă salvată încă)</div>";
-    list.querySelectorAll(".mmsel").forEach(b => b.onclick = (ev) => {
+      : "<div class='small'>(nicio hartă proprie salvată)</div>";
+    list.innerHTML = presetHtml + savedHtml;
+    list.querySelectorAll("[data-mp]").forEach(b => b.onclick = () => { const m = OWNER_PRESETS[+b.dataset.mp]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · privat"); } });
+    list.querySelectorAll(".mmsel[data-mm]").forEach(b => b.onclick = (ev) => {
       if (ev.target && ev.target.classList.contains("mmx")){ const a = myMaps(); a.splice(+ev.target.dataset.del, 1); saveMyMaps(a); renderMyMaps(); return; }
       const m = myMaps()[+b.dataset.mm]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · harta ta."); }
     });
