@@ -116,8 +116,10 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 #blendBar input[type=range]{flex:1;min-width:60px;accent-color:#c06bff}
 #blendBar .blbl{font-size:12px;color:var(--muted);white-space:nowrap}
 
-#blendBar .ovbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:4px 9px;font-size:15px;line-height:1;flex:0 0 auto}
+#blendBar .ovbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;font-size:16px;line-height:1;flex:0 0 auto}
 #blendBar .ovbtn.on{background:#c06bff;border-color:#9a3df0;color:#fff}
+#blendBar .ovbtn.ovmove{background:#7a33d0;border:1px solid #c06bff;color:#fff;font-weight:700;font-size:15px;padding:9px 15px;white-space:nowrap}
+#blendBar .ovbtn.ovmove.on{background:#c06bff;border-color:#fff;box-shadow:0 0 0 3px rgba(192,107,255,.45)}
 .impbtn{flex:1;min-width:120px;text-align:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}
 
 /* cont + prieteni + mesaje */
