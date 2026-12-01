@@ -678,7 +678,8 @@ async function loadFriends(){
     const inc = $("#frIncoming");
     inc.innerHTML = (f.incoming && f.incoming.length) ? ("<div class='small'>Cereri primite:</div>" + f.incoming.map(u => `<div class="frrow"><b>${esc(u)}</b><button data-acc="${esc(u)}">Acceptă</button></div>`).join("")) : "";
     inc.querySelectorAll("[data-acc]").forEach(b => b.onclick = async () => { try{ await api("/friend/accept", "POST", { username: b.dataset.acc }); toast("Prieten adăugat: " + b.dataset.acc); loadFriends(); }catch(e){ toast(e.message); } });
-    $("#frList").innerHTML = "<div class='small' style='margin-top:8px'>Prietenii tăi:</div>" + (Net.friends.length ? Net.friends.map(u => `<div class="frrow"><b>${esc(u)}</b><span class="small">prieten</span></div>`).join("") : "<div class='small'>(niciunul încă)</div>");
+    $("#frList").innerHTML = "<div class='small' style='margin-top:8px'>Prietenii tăi (apasă pe nume ca să-i trimiți ceva):</div>" + (Net.friends.length ? Net.friends.map(u => `<div class="frrow frtap" data-friend="${esc(u)}"><b>${esc(u)}</b><span class="small">trimite ▸</span></div>`).join("") : "<div class='small'>(niciunul încă)</div>");
+    $("#frList").querySelectorAll("[data-friend]").forEach(b => b.onclick = () => openFriend(b.dataset.friend));
   }catch(e){}
 }
 async function addFriend(){
@@ -724,18 +725,36 @@ async function doSend(to){
   }catch(e){ toast(e.message); }
 }
 
-let _sendTrack = null;
-function openSendTrack(){
-  if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
-  if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
-  if (!Net.friends.length){ toast("Adaugă întâi un prieten (👥)."); show("#panelNet"); netRender(); return; }
-  _sendFind = null; _sendTrack = buildGPX();
-  const totDist = App.sessions.reduce((a, sX) => a + (sX.distance || 0), 0);
-  if ($("#sendTitle")) $("#sendTitle").textContent = "Trimite traseul";
-  $("#sendNote").textContent = "Traseu: " + fmtLen(totDist) + " · " + App.sessions.length + " sesiuni · " + App.finds.length + " obiecte";
-  $("#sendWho").innerHTML = Net.friends.map(u => `<button data-to="${esc(u)}" class="primary" style="margin-top:6px">Trimite lui ${esc(u)}</button>`).join("");
-  $("#sendWho").querySelectorAll("[data-to]").forEach(b => b.onclick = () => doSendTrack(b.dataset.to));
+let _sendTrack = null, _sendTo = null;
+// tap pe un prieten -> meniu: ce vrei să-i trimiți
+function openFriend(name){
+  _sendTo = name; _sendTrack = null; _sendFind = null;
+  if ($("#sendTitle")) $("#sendTitle").textContent = "Trimite lui " + name;
+  $("#sendNote").textContent = "Ce vrei să-i trimiți?";
+  $("#sendWho").innerHTML =
+    `<button class="primary" style="margin-top:6px" data-act="track">🧭 Traseul (toată deplasarea + obiecte)</button>`
+  + `<button style="margin-top:6px" data-act="photo">📷 Un obiect / poză salvată</button>`
+  + `<button style="margin-top:6px" data-act="file">📤 Trimite ca fișier (alte aplicații)</button>`;
+  $("#sendWho").querySelector('[data-act="track"]').onclick = () => sendTrackTo(name);
+  $("#sendWho").querySelector('[data-act="photo"]').onclick = () => pickFindFor(name);
+  $("#sendWho").querySelector('[data-act="file"]').onclick = () => { hide("#panelSend"); shareTrack(); };
   show("#panelSend");
+}
+function sendTrackTo(to){
+  if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
+  _sendTrack = buildGPX(); doSendTrack(to);
+}
+function pickFindFor(to){
+  if (!App.finds.length){ toast("Nu ai obiecte salvate."); return; }
+  if ($("#sendTitle")) $("#sendTitle").textContent = "Alege obiectul pentru " + to;
+  $("#sendNote").textContent = "";
+  $("#sendWho").innerHTML = App.finds.slice().reverse().map(f =>
+    `<button style="margin-top:6px;text-align:left" data-find="${esc(f.id)}">${f.photo ? "📷 " : "🔎 "}${esc(f.note || "obiect")} · ${(+f.lat).toFixed(4)}, ${(+f.lng).toFixed(4)}</button>`
+  ).join("");
+  $("#sendWho").querySelectorAll("[data-find]").forEach(b => b.onclick = () => {
+    const f = App.finds.find(x => String(x.id) === b.dataset.find);
+    if (f){ _sendFind = f; doSend(to); }
+  });
 }
 async function doSendTrack(to){
   if (!_sendTrack) return;
@@ -819,7 +838,7 @@ async function main(){
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
   $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
-  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack; if ($("#sendTrackFriend")) $("#sendTrackFriend").onclick = openSendTrack;
+  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack;
   $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
   $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
 
@@ -831,5 +850,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openSendTrack, doSendTrack};
+window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack};
 window.__prem = Prem;

@@ -130,6 +130,7 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .lnk{color:var(--a);cursor:pointer;text-decoration:underline}
 .frrow{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
 .frrow button{padding:7px 12px;background:var(--on);border-color:var(--on);color:#04220f;font-weight:700}
+.frtap{cursor:pointer}.frtap:active{background:var(--line)}.frtap .small{color:var(--on)}
 .msgrow{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px}
 .msgrow.unseen{border-color:var(--a);box-shadow:0 0 0 1px var(--a) inset}
 .msgrow img{width:54px;height:54px;object-fit:cover;border-radius:8px}
