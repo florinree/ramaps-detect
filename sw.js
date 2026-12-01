@@ -1,4 +1,4 @@
-const SHELL = "remaps-shell-v2";
+const SHELL = "remaps-shell-v3";
 const APP = ["./","./index.html","./style.css","./map.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== SHELL && !x.startsWith("tiles")).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
@@ -16,7 +16,7 @@ self.addEventListener("fetch", e => {
   // fișierele aplicației (același site): network-first — online iei mereu ultima versiune, offline mergi din cache
   if (u.origin === self.location.origin){
     e.respondWith((async () => {
-      try{ const r = await fetch(e.request); if (r.ok){ const c = await caches.open(SHELL); c.put(e.request, r.clone()); } return r; }
+      try{ const r = await fetch(e.request, { cache: "no-store" }); if (r.ok){ const c = await caches.open(SHELL); c.put(e.request, r.clone()); } return r; }
       catch(err){ const hit = await caches.match(e.request); return hit || Response.error(); }
     })());
     return;
