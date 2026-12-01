@@ -96,12 +96,11 @@
   <div class="ptop"><b>Straturi hartă</b><button class="close">✕</button></div>
   <label class="small">Bază</label>
   <div class="seg"><button data-base="osm" class="on">Hartă</button><button data-base="sat">Satelit</button><button data-base="topo">Teren</button></div>
+  <label class="small" style="margin-top:10px;display:block">Țara (pentru hărțile istorice)</label>
+  <select id="layerCountry" class="ninp"></select>
   <label class="small" style="margin-top:10px;display:block">Hartă istorică (suprapusă)</label>
-  <div class="seg histseg">
-    <button data-hist="" class="on">Oprită</button>
-    <button data-hist="pdt">Planuri Tragere</button>
-    <button data-hist="aus">Austriacă</button>
-    <button data-hist="sov">Sovietică</button>
+  <div class="seg histseg" id="histCountry">
+    <button data-histoff class="on">Oprită</button>
   </div>
   <label class="small" style="margin-top:10px;display:block">Sau adresă proprie (șablon cu {z}/{x}/{y})</label>
   <input id="histUrl" type="text" placeholder="https://.../{z}/{x}/{y}.png" autocomplete="off">
@@ -168,6 +167,8 @@
       <input id="rgUser" class="ninp" placeholder="nume utilizator (litere, cifre, _ .)" autocomplete="username">
       <input id="rgEmail" class="ninp" type="email" placeholder="email" autocomplete="email">
       <input id="rgPass" class="ninp" type="password" placeholder="parolă (min 6 caractere)" autocomplete="new-password">
+      <label class="small" style="display:block;margin:2px 2px 4px">Țara ta</label>
+      <select id="rgCountry" class="ninp"></select>
       <button id="btnReg" class="primary">Creează cont</button>
     </div>
     <p class="small">Contul îți permite să adaugi prieteni și să trimiteți obiecte găsite (poză + locație). Nimeni nu vede lista cu toți utilizatorii.</p>

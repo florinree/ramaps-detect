@@ -663,7 +663,8 @@ function premSelect(id){
   if (premLeftMs() <= 0){ toast("Perioada premium a expirat."); return; }
   Prem.active = id;
   // un singur strat suprapus: oprește harta istorică
-  document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === ""));
+  document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+  { const _off = document.querySelector("#histCountry [data-histoff]"); if (_off) _off.classList.add("on"); }
   $("#histNote") && ($("#histNote").textContent = "");
   const base = premBase(), tok = Prem.token;
   App.map.setOverlay((x, y, z) => `${base}/t/${id}/${z}/${x}/${y}.png?k=${encodeURIComponent(tok)}`);
@@ -698,7 +699,10 @@ async function api(path, method, body){
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("eroare " + r.status)); return j;
 }
 async function netRegister(){
-  try{ const j = await api("/register", "POST", { username: $("#rgUser").value.trim(), email: $("#rgEmail").value.trim(), password: $("#rgPass").value });
+  const country = ($("#rgCountry") && $("#rgCountry").value) || "RO";
+  try{ const j = await api("/register", "POST", { username: $("#rgUser").value.trim(), email: $("#rgEmail").value.trim(), password: $("#rgPass").value, country });
+    try{ localStorage.setItem("rm_country", country); }catch(e){}
+    if ($("#layerCountry")) $("#layerCountry").value = country;
     Net.token = j.token; Net.user = j.username; netSave(); await netRender(); toast("Cont creat. Bun venit, " + j.username + "!");
   }catch(e){ toast(e.message); }
 }
@@ -807,6 +811,21 @@ async function doSendTrack(to){
   }catch(e){ toast(e.message); }
 }
 
+// ===== Țări + hărți pe țară (aplicație europeană) =====
+const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["BG","Bulgaria"],["HU","Ungaria"],["RS","Serbia"],["UA","Ucraina"],["AT","Austria"],["DE","Germania"],["FR","Franța"],["IT","Italia"],["ES","Spania"],["PT","Portugalia"],["PL","Polonia"],["CZ","Cehia"],["SK","Slovacia"],["HR","Croația"],["SI","Slovenia"],["GR","Grecia"],["GB","Marea Britanie"],["IE","Irlanda"],["NL","Olanda"],["BE","Belgia"],["CH","Elveția"],["TR","Turcia"],["SE","Suedia"],["NO","Norvegia"],["FI","Finlanda"],["DK","Danemarca"]];
+const _EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
+const _EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
+// 1-2 hărți istorice gratuite per țară (se completează pe măsură ce confirmăm surse)
+const COUNTRY_MAPS = {
+  RO: [
+    { name: "Planuri Tragere 1:20k", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
+    { name: "Austriacă 1:200k", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
+    { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" }
+  ]
+};
+function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
+function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
+
 // ---------- pornire ----------
 async function main(){
   await DB.open();
@@ -824,7 +843,7 @@ async function main(){
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
   $("#btnPredict").onclick = predict;
-  $("#btnLayer").onclick = () => { premRender(); renderMyMaps(); show("#panelLayers"); };
+  $("#btnLayer").onclick = () => { premRender(); renderMyMaps(); renderCountryMaps(); show("#panelLayers"); };
   // SOS
   $("#btnSos").onclick = openSos; if ($("#btnCar")) $("#btnCar").onclick = markCar;
   wireSosSlide();
@@ -853,26 +872,34 @@ async function main(){
     App.map.setSource(b.dataset.base);
   });
   // hartă istorică (presets / custom)
-  const EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
-  const EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
-  const HIST = {
-    pdt: {name: "Planuri Directoare de Tragere 1:20.000 (1916–1959)", url: EH + "mozaic_planuri_tragere_20k" + EHZ},
-    aus: {name: "Hartă austriacă 1:200.000", url: EH + "mozaic_austrian_200k" + EHZ},
-    sov: {name: "Hartă sovietică 1:50.000", url: EH + "mozaic_soviet_50k" + EHZ},
-  };
-  function setHist(key, custom){
-    document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === (key || "")));
-    Prem.active = null; premRender();   // strat suprapus unic: oprește premium dacă era activ
-    if (!key && !custom){ App.map.setOverlay(null); $("#histNote").textContent = ""; overlayBarVis(false); return; }
-    const url = custom || (HIST[key] && HIST[key].url);
-    if (!url){ App.map.setOverlay(null); overlayBarVis(false); return; }
+  // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie
+  function applyHist(url, label){
+    Prem.active = null; premRender();
+    document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+    if (!url){ const off = document.querySelector("#histCountry [data-histoff]"); if (off) off.classList.add("on"); App.map.setOverlay(null); $("#histNote").textContent = ""; overlayBarVis(false); return; }
     App.map.setOverlay(SlippyMap.tmpl(url));
     overlayBarVis(true); syncBlend();
-    $("#histNote").textContent = custom ? "Strat propriu aplicat." :
-      HIST[key].name + " · Sursă: eHarta (geo-spatial.org), date deschise.";
+    $("#histNote").textContent = label || "Strat aplicat.";
   }
-  document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
-  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
+  function renderCountryMaps(){
+    const seg = $("#histCountry"); if (!seg) return;
+    const c = ($("#layerCountry") && $("#layerCountry").value) || userCountry();
+    seg.querySelectorAll("[data-cmap]").forEach(x => x.remove());
+    const nohit = $("#histNoMaps"); if (nohit) nohit.remove();
+    const maps = COUNTRY_MAPS[c] || [];
+    maps.forEach((m, i) => {
+      const b = document.createElement("button"); b.textContent = m.name; b.dataset.cmap = i;
+      b.onclick = () => { if (!requirePlan("maps_hist")) return; $("#histUrl").value = m.url; applyHist(m.url, m.name + " · " + (m.src || "date deschise")); seg.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); };
+      seg.appendChild(b);
+    });
+    if (!maps.length){ const d = document.createElement("div"); d.id = "histNoMaps"; d.className = "small"; d.style.marginTop = "6px"; d.textContent = "Nicio hartă istorică gratuită pentru țara asta încă. Poți folosi adresa proprie de mai jos."; seg.parentNode.insertBefore(d, seg.nextSibling); }
+  }
+  fillCountrySelect($("#layerCountry"), userCountry());
+  fillCountrySelect($("#rgCountry"), userCountry());
+  if ($("#layerCountry")) $("#layerCountry").onchange = () => { try{ localStorage.setItem("rm_country", $("#layerCountry").value); }catch(e){} renderCountryMaps(); };
+  const histOff = document.querySelector("#histCountry [data-histoff]"); if (histOff) histOff.onclick = () => applyHist(null);
+  renderCountryMaps();
+  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) applyHist(u, "Strat propriu aplicat."); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
   // ---- Hărțile mele (private, doar contul florinree) ----
   function ownerMapsAllowed(){ return ((Net.user || "").trim().toLowerCase() === "florinree"); }
   function myMaps(){ try{ return JSON.parse(localStorage.getItem("rm_mymaps") || "[]"); }catch(e){ return []; } }
@@ -888,7 +915,7 @@ async function main(){
       : "<div class='small'>(nicio hartă salvată încă)</div>";
     list.querySelectorAll(".mmsel").forEach(b => b.onclick = (ev) => {
       if (ev.target && ev.target.classList.contains("mmx")){ const a = myMaps(); a.splice(+ev.target.dataset.del, 1); saveMyMaps(a); renderMyMaps(); return; }
-      const m = myMaps()[+b.dataset.mm]; if (m){ $("#histUrl").value = m.url; setHist(null, m.url); $("#histNote").textContent = m.name + " · harta ta."; }
+      const m = myMaps()[+b.dataset.mm]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · harta ta."); }
     });
   }
   if ($("#myMapAdd")) $("#myMapAdd").onclick = () => {
