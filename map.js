@@ -234,6 +234,6 @@ const SlippyMap = (() => {
   }
 
     // transformă un șablon "https://host/{z}/{x}/{y}.png" într-o funcție de dale
-  function tmpl(str){ return (x, y, z) => str.replace("{z}", z).replace("{x}", x).replace("{y}", y).replace("{s}", ["a","b","c"][(x+y)%3]); }
+  function tmpl(str){ return (x, y, z) => { const fy = Math.pow(2, z) - 1 - y; return str.replace("{z}", z).replace("{x}", x).replace("{-y}", fy).replace("{y}", y).replace("{s}", ["a","b","c"][(x+y)%3]); }; }
   return {create: el => new Map(el), distMeters, bearing, TILES, SOURCES, setGoogleKey, tmpl};
 })();

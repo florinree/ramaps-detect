@@ -816,13 +816,27 @@ const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["BG","Bulgaria"],["
 const _EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
 const _EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
 // 1-2 hărți istorice gratuite per țară (se completează pe măsură ce confirmăm surse)
+const _AUSb = { name: "Austriacă 1:200k (zona graniței RO)", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta · parțial" };
+const _SOVb = { name: "Sovietică 1:50k (zona graniței RO)", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta · parțial" };
 const COUNTRY_MAPS = {
   RO: [
     { name: "Planuri Tragere 1:20k", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
     { name: "Austriacă 1:200k", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
-    { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" }
-  ]
+    { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" },
+    { name: "Papasoglu 1871 (Țara Rom.)", url: _EH + "papasoglu_1871" + _EHZ, src: "eHarta" },
+    { name: "Charta telegrafo-poștală (sec. XIX)", url: _EH + "misc_charta_telegrafo_postala" + _EHZ, src: "eHarta" },
+    { name: "Karte von Siebenbürgen (Transilv.)", url: _EH + "misc_karte_von_siebenburgen" + _EHZ, src: "eHarta" }
+  ],
+  // țări vecine: hărțile eHarta se întind peste graniță (acoperire doar lângă granița cu România)
+  BG: [ _AUSb, _SOVb ],
+  HU: [ _AUSb, _SOVb ],
+  MD: [ _AUSb, _SOVb ],
+  RS: [ _AUSb, _SOVb ],
+  UA: [ _AUSb, _SOVb ]
 };
+// hartă sovietică gratuită care acoperă toată Europa (nakarte, server terț, TMS) — se adaugă la orice țară
+// LA LANSAREA CU PLATĂ: aici adăugăm hărțile detaliate Arcanum (cu licență plătită).
+const EU_WIDE = [ { name: "Sovietică 1:500k (toată Europa)", url: "https://tiles.nakarte.me/topo500/{z}/{x}/{-y}", src: "nakarte · server terț" } ];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
 
@@ -886,7 +900,7 @@ async function main(){
     const c = ($("#layerCountry") && $("#layerCountry").value) || userCountry();
     seg.querySelectorAll("[data-cmap]").forEach(x => x.remove());
     const nohit = $("#histNoMaps"); if (nohit) nohit.remove();
-    const maps = COUNTRY_MAPS[c] || [];
+    const maps = (COUNTRY_MAPS[c] || []).concat(EU_WIDE);
     maps.forEach((m, i) => {
       const b = document.createElement("button"); b.textContent = m.name; b.dataset.cmap = i;
       b.onclick = () => { if (!requirePlan("maps_hist")) return; $("#histUrl").value = m.url; applyHist(m.url, m.name + " · " + (m.src || "date deschise")); seg.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); };
@@ -899,7 +913,7 @@ async function main(){
   if ($("#layerCountry")) $("#layerCountry").onchange = () => { try{ localStorage.setItem("rm_country", $("#layerCountry").value); }catch(e){} renderCountryMaps(); };
   const histOff = document.querySelector("#histCountry [data-histoff]"); if (histOff) histOff.onclick = () => applyHist(null);
   renderCountryMaps();
-  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) applyHist(u, "Strat propriu aplicat."); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
+  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{-?y\}/.test(u)) applyHist(u, "Strat propriu aplicat."); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
   // ---- Hărțile mele (private, doar contul florinree) ----
   function ownerMapsAllowed(){ return ((Net.user || "").trim().toLowerCase() === "florinree"); }
   function myMaps(){ try{ return JSON.parse(localStorage.getItem("rm_mymaps") || "[]"); }catch(e){ return []; } }
@@ -921,7 +935,7 @@ async function main(){
   if ($("#myMapAdd")) $("#myMapAdd").onclick = () => {
     const name = ($("#myMapName").value || "").trim() || "Harta mea";
     const url = ($("#myMapUrl").value || "").trim();
-    if (!/\{z\}.*\{x\}.*\{y\}/.test(url)){ toast("Adresa trebuie să conțină {z}/{x}/{y}."); return; }
+    if (!/\{z\}.*\{x\}.*\{-?y\}/.test(url)){ toast("Adresa trebuie să conțină {z}/{x}/{y}."); return; }
     const a = myMaps(); a.push({ name, url }); saveMyMaps(a);
     $("#myMapName").value = ""; $("#myMapUrl").value = "";
     renderMyMaps(); toast("Harta a fost salvată la contul tău.");
