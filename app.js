@@ -837,8 +837,7 @@ async function main(){
   document.querySelectorAll(".panel .close").forEach(b => b.onclick = () => hide("#" + b.closest(".panel").id));
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
-  $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
-  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack;
+  $("#impTrack").onchange = importTrack;
   $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
   $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
 
