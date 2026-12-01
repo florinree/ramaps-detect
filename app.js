@@ -458,8 +458,9 @@ function openJournal(){
     el.innerHTML = `${f.photo ? `<img src="${f.photo}">` : `<div class="noimg">🔎</div>`}
       <div class="fi"><b>${esc(f.note || "Fără notă")}</b>
       <div class="small">${new Date(f.t).toLocaleString()} · ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}</div></div>
-      <div class="fa"><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
+      <div class="fa"><button class="snd" title="Trimite unui prieten">📤</button><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
     el.querySelector(".gg").onclick = () => googleSearch(f.note);
+    el.querySelector(".snd").onclick = () => openSend(f);
     el.querySelector(".goto").onclick = () => { navigateTo({lat: f.lat, lng: f.lng, name: f.note || "găsire"}); hide("#panelJournal"); App.map.setView(f.lat, f.lng); };
     el.querySelector(".del").onclick = async () => { if (confirm("Ștergi găsirea?")){ await DB.del("finds", f.id); App.finds = App.finds.filter(x => x.id !== f.id); openJournal(); App.map.render(); } };
     list.appendChild(el);
@@ -642,6 +643,84 @@ function overlayBarVis(on){
   if(!on){ if(App.map) App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
 }
 
+// ========== cont + prieteni + mesaje (server Remaps) ==========
+const MSG_API = "https://remaps-server.florinree.workers.dev";
+const Net = { token: null, user: null, friends: [], inbox: [], lastNotified: null };
+function netLoad(){ try{ Net.token = localStorage.getItem("rm_token"); Net.user = localStorage.getItem("rm_user"); }catch(e){} }
+function netSave(){ try{ if (Net.token){ localStorage.setItem("rm_token", Net.token); localStorage.setItem("rm_user", Net.user); } else { localStorage.removeItem("rm_token"); localStorage.removeItem("rm_user"); } }catch(e){} }
+async function api(path, method, body){
+  const h = {}; if (body) h["Content-Type"] = "application/json"; if (Net.token) h["Authorization"] = "Bearer " + Net.token;
+  const r = await fetch(MSG_API.replace(/\/$/, "") + path, { method: method || "GET", headers: h, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("eroare " + r.status)); return j;
+}
+async function netRegister(){
+  try{ const j = await api("/register", "POST", { username: $("#rgUser").value.trim(), email: $("#rgEmail").value.trim(), password: $("#rgPass").value });
+    Net.token = j.token; Net.user = j.username; netSave(); await netRender(); toast("Cont creat. Bun venit, " + j.username + "!");
+  }catch(e){ toast(e.message); }
+}
+async function netLogin(){
+  try{ const j = await api("/login", "POST", { login: $("#liLogin").value.trim(), password: $("#liPass").value });
+    Net.token = j.token; Net.user = j.username; netSave(); await netRender(); toast("Bun venit, " + j.username + "!");
+  }catch(e){ toast(e.message); }
+}
+function netLogout(){ Net.token = null; Net.user = null; Net.friends = []; Net.inbox = []; netSave(); netRender(); updateBadge(0); toast("Ai ieșit din cont."); }
+async function netRender(){
+  const on = !!Net.token;
+  if ($("#netAuth")) $("#netAuth").style.display = on ? "none" : "";
+  if ($("#netHome")) $("#netHome").style.display = on ? "" : "none";
+  if (on){ $("#netUser").textContent = Net.user; await loadFriends(); await loadInbox(true); }
+}
+async function loadFriends(){
+  try{
+    const f = await api("/friends"); Net.friends = f.friends || [];
+    const inc = $("#frIncoming");
+    inc.innerHTML = (f.incoming && f.incoming.length) ? ("<div class='small'>Cereri primite:</div>" + f.incoming.map(u => `<div class="frrow"><b>${esc(u)}</b><button data-acc="${esc(u)}">Acceptă</button></div>`).join("")) : "";
+    inc.querySelectorAll("[data-acc]").forEach(b => b.onclick = async () => { try{ await api("/friend/accept", "POST", { username: b.dataset.acc }); toast("Prieten adăugat: " + b.dataset.acc); loadFriends(); }catch(e){ toast(e.message); } });
+    $("#frList").innerHTML = "<div class='small' style='margin-top:8px'>Prietenii tăi:</div>" + (Net.friends.length ? Net.friends.map(u => `<div class="frrow"><b>${esc(u)}</b><span class="small">prieten</span></div>`).join("") : "<div class='small'>(niciunul încă)</div>");
+  }catch(e){}
+}
+async function addFriend(){
+  const u = $("#frName").value.trim(); if (!u) return;
+  try{ const r = await api("/friend/add", "POST", { username: u }); $("#frName").value = ""; toast(r.status === "accepted" ? "Acum sunteți prieteni!" : "Cerere trimisă către " + u + "."); loadFriends(); }catch(e){ toast(e.message); }
+}
+async function loadInbox(markSeen){
+  try{
+    const inb = await api("/inbox"); Net.inbox = inb.items || [];
+    const base = MSG_API.replace(/\/$/, "");
+    $("#inboxList").innerHTML = Net.inbox.length ? Net.inbox.map(m => `<div class="msgrow ${m.seen ? "" : "unseen"}">
+      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">🔎</div>`}
+      <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.note || "")}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
+      <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}</div></div>`).join("") : "<div class='small'>(niciun mesaj primit)</div>";
+    $("#inboxList").querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); });
+    updateBadge(inb.unseen || 0);
+    if (markSeen && inb.unseen){ for (const m of Net.inbox.filter(x => !x.seen)) api("/seen", "POST", { id: m.id }).catch(() => {}); }
+  }catch(e){}
+}
+function updateBadge(n){ const b = $("#netBadge"); if (!b) return; if (n > 0){ b.textContent = n > 9 ? "9+" : n; b.style.display = "flex"; } else { b.style.display = "none"; } }
+async function pollInbox(){
+  if (!Net.token) return;
+  try{ const inb = await api("/inbox"); updateBadge(inb.unseen || 0);
+    const newest = (inb.items || [])[0];
+    if (newest && !newest.seen && newest.id !== Net.lastNotified){ Net.lastNotified = newest.id; toast("📩 Obiect nou de la " + newest.from + (newest.note ? ": " + newest.note : "")); beep(1100, 120); vibrate(80); }
+  }catch(e){}
+}
+let _sendFind = null;
+function openSend(find){
+  if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
+  if (!Net.friends.length){ toast("Adaugă întâi un prieten (👥)."); show("#panelNet"); netRender(); return; }
+  _sendFind = find;
+  $("#sendWho").innerHTML = Net.friends.map(u => `<button data-to="${esc(u)}" class="primary" style="margin-top:6px">Trimite lui ${esc(u)}</button>`).join("");
+  $("#sendWho").querySelectorAll("[data-to]").forEach(b => b.onclick = () => doSend(b.dataset.to));
+  $("#sendNote").textContent = (find.note || "obiect") + (find.lat ? " · " + (+find.lat).toFixed(5) + ", " + (+find.lng).toFixed(5) : "") + (find.photo ? " · cu poză" : "");
+  show("#panelSend");
+}
+async function doSend(to){
+  if (!_sendFind) return;
+  try{ await api("/send", "POST", { to, note: _sendFind.note || "", lat: _sendFind.lat, lng: _sendFind.lng, image: _sendFind.photo || null });
+    hide("#panelSend"); toast("Trimis către " + to + "."); _sendFind = null;
+  }catch(e){ toast(e.message); }
+}
+
 // ---------- pornire ----------
 async function main(){
   await DB.open();
@@ -666,6 +745,14 @@ async function main(){
   $("#sosWa").onclick = sosWhatsApp;
   $("#sosSms").onclick = sosSms;
   $("#sosCopy").onclick = sosCopy;
+  // cont + prieteni + mesaje
+  netLoad();
+  $("#btnNet").onclick = () => { show("#panelNet"); netRender(); };
+  $("#tabLogin").onclick = () => { $("#tabLogin").classList.add("on"); $("#tabReg").classList.remove("on"); $("#formLogin").style.display = ""; $("#formReg").style.display = "none"; };
+  $("#tabReg").onclick = () => { $("#tabReg").classList.add("on"); $("#tabLogin").classList.remove("on"); $("#formReg").style.display = ""; $("#formLogin").style.display = "none"; };
+  $("#btnLogin").onclick = netLogin; $("#btnReg").onclick = netRegister; $("#btnLogout").onclick = netLogout; $("#btnAddFr").onclick = addFriend;
+  if (Net.token) netRender();
+  setInterval(pollInbox, 60000);
   // bază
   document.querySelectorAll("#panelLayers [data-base]").forEach(b => b.onclick = () => {
     document.querySelectorAll("#panelLayers [data-base]").forEach(x => x.classList.remove("on")); b.classList.add("on");

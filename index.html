@@ -22,6 +22,7 @@
 <button id="btnCenter" title="Centrează pe mine">◎</button>
 <button id="btnLayer" title="Straturi hartă">🗺</button>
 <button id="btnSos" title="Urgență">SOS</button>
+<button id="btnNet" title="Cont și prieteni">👥<span id="netBadge"></span></button>
 <div id="returnBar"></div>
 <div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><button id="ovMove" class="ovbtn" title="Mută harta veche">✥</button><button id="ovReset" class="ovbtn" title="Resetează poziția">⟲</button></div>
 
@@ -145,6 +146,45 @@
     <button id="sosCopy" class="ghost">⧉ Copiază locația</button>
     <p class="small">112 e numărul unic de urgență. Pentru animale poți cere și la 112 să te îndrume (poliție/jandarmi/protecția animalelor).</p>
   </div>
+</section>
+
+<!-- Cont + prieteni + mesaje -->
+<section id="panelNet" class="panel tall">
+  <div class="ptop"><b>Cont și prieteni</b><button class="close">✕</button></div>
+  <div id="netAuth">
+    <div class="seg"><button id="tabLogin" class="on">Intră în cont</button><button id="tabReg">Cont nou</button></div>
+    <div id="formLogin">
+      <input id="liLogin" class="ninp" placeholder="utilizator sau email" autocomplete="username">
+      <input id="liPass" class="ninp" type="password" placeholder="parolă" autocomplete="current-password">
+      <button id="btnLogin" class="primary">Intră</button>
+    </div>
+    <div id="formReg" style="display:none">
+      <input id="rgUser" class="ninp" placeholder="nume utilizator (litere, cifre, _ .)" autocomplete="username">
+      <input id="rgEmail" class="ninp" type="email" placeholder="email" autocomplete="email">
+      <input id="rgPass" class="ninp" type="password" placeholder="parolă (min 6 caractere)" autocomplete="new-password">
+      <button id="btnReg" class="primary">Creează cont</button>
+    </div>
+    <p class="small">Contul îți permite să adaugi prieteni și să trimiteți obiecte găsite (poză + locație). Nimeni nu vede lista cu toți utilizatorii.</p>
+  </div>
+  <div id="netHome" style="display:none">
+    <div class="small">Conectat ca <b id="netUser"></b> · <a id="btnLogout" class="lnk">ieși</a></div>
+    <hr class="sep">
+    <b>Adaugă prieten</b>
+    <p class="small">Scrie numele exact al utilizatorului cu care vrei să lucrezi; el primește o cerere pe care o acceptă.</p>
+    <div class="row"><input id="frName" class="ninp" style="flex:1" placeholder="nume utilizator"><button id="btnAddFr">Adaugă</button></div>
+    <div id="frIncoming"></div>
+    <div id="frList"></div>
+    <hr class="sep">
+    <b>Mesaje primite</b>
+    <div id="inboxList"></div>
+  </div>
+</section>
+
+<!-- Trimite obiect către prieten -->
+<section id="panelSend" class="panel">
+  <div class="ptop"><b>Trimite obiectul</b><button class="close">✕</button></div>
+  <p class="small" id="sendNote"></p>
+  <div id="sendWho"></div>
 </section>
 
 <div id="toast"></div>

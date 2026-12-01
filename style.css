@@ -119,3 +119,21 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 #blendBar .ovbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:4px 9px;font-size:15px;line-height:1;flex:0 0 auto}
 #blendBar .ovbtn.on{background:#c06bff;border-color:#9a3df0;color:#fff}
 .impbtn{flex:1;min-width:120px;text-align:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}
+
+/* cont + prieteni + mesaje */
+#btnNet{position:fixed;left:14px;top:calc(env(safe-area-inset-top) + 116px);width:52px;height:52px;border-radius:50%;
+  background:rgba(22,26,34,.92);font-size:22px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 10px rgba(0,0,0,.5);z-index:16}
+#netBadge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:12px;background:var(--warn);
+  color:#fff;font-size:12px;font-weight:700;display:none;align-items:center;justify-content:center;border:2px solid var(--bg)}
+.ninp{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit;margin-bottom:8px}
+.lnk{color:var(--a);cursor:pointer;text-decoration:underline}
+.frrow{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
+.frrow button{padding:7px 12px;background:var(--on);border-color:var(--on);color:#04220f;font-weight:700}
+.msgrow{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px}
+.msgrow.unseen{border-color:var(--a);box-shadow:0 0 0 1px var(--a) inset}
+.msgrow img{width:54px;height:54px;object-fit:cover;border-radius:8px}
+.msgrow .noimg{width:54px;height:54px;border-radius:8px;background:#0a0c10;display:flex;align-items:center;justify-content:center;font-size:22px}
+.msgrow .mi{flex:1;min-width:0}
+.msgrow .ma button{padding:8px 10px}
+.findItem .fa .snd{color:var(--a)}
