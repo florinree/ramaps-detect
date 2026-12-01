@@ -1,0 +1,11 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.netlify.polite_bombolone_8ac0bb.twa",
+    "sha256_cert_fingerprints": [
+      "69:FB:0F:82:BE:21:00:2F:29:3C:28:74:C4:E8:9C:C6:F0:E1:B9:F5:D7:50:D8:D8:89:73:D4:88:A6:9F:10:49",
+      "03:5A:6B:EC:E0:1F:73:16:0B:C4:34:B1:3B:0D:5F:D8:C6:4E:0E:43:01:1A:EA:9A:4A:EF:B2:EC:F7:17:89:C6"
+    ]
+  }
+}]

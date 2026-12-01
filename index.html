@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c0e13">
+<title>Remaps</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+<div id="recDot"></div>
+
+<header id="bar">
+  <b class="brand">Remaps</b>
+  <span id="gps" class="small">Aștept GPS…</span>
+</header>
+
+<button id="btnCenter" title="Centrează pe mine">◎</button>
+<button id="btnLayer" title="Straturi hartă">🗺</button>
+<button id="btnSos" title="Urgență">SOS</button>
+<div id="returnBar"></div>
+
+<nav id="dock">
+  <button id="btnScan" class="dockbtn"><span class="ico">▶</span><span class="lbl">Start scanare</span></button>
+  <button id="btnFind" class="dockbtn find"><span class="ico">＋</span><span class="lbl">Am găsit</span></button>
+  <button id="btnPredict" class="dockbtn"><span class="ico">🔮</span><span class="lbl">Predicție</span></button>
+  <button id="btnNav" class="dockbtn"><span class="ico">🧭</span><span class="lbl">Busolă</span></button>
+  <button id="btnJournal" class="dockbtn"><span class="ico">☰</span><span class="lbl">Jurnal</span></button>
+</nav>
+
+<!-- Găsire -->
+<section id="panelFind" class="panel">
+  <div class="ptop"><b>Am găsit ceva</b><button class="close">✕</button></div>
+  <div class="small" id="findWhere"></div>
+  <label class="photobtn">📷 Fotografiază obiectul
+    <input id="findPhoto" type="file" accept="image/*" capture="environment" hidden>
+  </label>
+  <img id="findPhotoPrev" style="display:none">
+  <button id="findGoogle" class="ghost">🔍 Caută obiectul pe Google</button>
+  <textarea id="findNote" rows="2" placeholder="Notă scurtă (ce e, adâncime, detalii)…"></textarea>
+  <button id="findSave" class="primary">Salvează găsirea</button>
+</section>
+
+<!-- Busolă / navigare -->
+<section id="panelNav" class="panel">
+  <div class="ptop"><b>Busolă și revenire la punct</b><button class="close">✕</button></div>
+  <div class="compass">
+    <div id="needle" class="needle">N</div>
+    <div id="navArrow" class="navarrow">➤</div>
+  </div>
+  <div class="navinfo"><b id="navName">—</b><span id="navDist" class="big">—</span></div>
+  <div class="row">
+    <button id="navCar">🚗 Marchează mașina aici</button>
+    <button id="navToCar">↩ Du-mă la mașină</button>
+  </div>
+  <p class="small">Pentru o găsire anume: deschide Jurnalul și apasă 🧭 pe ea.</p>
+  <hr class="sep">
+  <b>Traseu de întoarcere (teren proaspăt)</b>
+  <p class="small">Te duce înapoi la start pe o linie paralelă, alături de traseul dus, ca să scanezi pământ nescanat.</p>
+  <label class="small">Distanța față de traseul dus: <b id="offV">4.0 m</b></label>
+  <input id="offset" type="range" min="1" max="5" step="0.5" value="4">
+  <div class="row">
+    <button id="btnReturn">↩ Generează traseul de întoarcere</button>
+    <button id="btnReturnStop" style="display:none">■ Oprește</button>
+  </div>
+</section>
+
+<!-- Jurnal + statistici -->
+<section id="panelJournal" class="panel tall">
+  <div class="ptop"><b>Jurnal</b><button class="close">✕</button></div>
+  <div class="stats">
+    <div><span id="statFinds">0</span><small>găsiri</small></div>
+    <div><span id="statDist">0 m</span><small>distanță</small></div>
+    <div><span id="statTime">0</span><small>timp</small></div>
+    <div><span id="statSess">0</span><small>scanări</small></div>
+  </div>
+  <div class="row"><button id="exGpx">⬇ Export GPX</button><button id="exCsv">⬇ Export CSV</button></div>
+  <div id="findList"></div>
+</section>
+
+<section id="panelLayers" class="panel">
+  <div class="ptop"><b>Straturi hartă</b><button class="close">✕</button></div>
+  <label class="small">Bază</label>
+  <div class="seg"><button data-base="osm" class="on">Hartă</button><button data-base="sat">Satelit</button><button data-base="topo">Teren</button></div>
+  <label class="small" style="margin-top:10px;display:block">Hartă istorică (suprapusă)</label>
+  <div class="seg histseg">
+    <button data-hist="" class="on">Oprită</button>
+    <button data-hist="pdt">Planuri Tragere</button>
+    <button data-hist="aus">Austriacă</button>
+    <button data-hist="sov">Sovietică</button>
+  </div>
+  <label class="small" style="margin-top:10px;display:block">Sau adresă proprie (șablon cu {z}/{x}/{y})</label>
+  <input id="histUrl" type="text" placeholder="https://.../{z}/{x}/{y}.png" autocomplete="off">
+  <button id="histApply" class="ghost" style="margin-top:6px">Aplică adresa</button>
+  <label class="small" style="margin-top:10px;display:block">Transparență: <b id="opV">60%</b></label>
+  <input id="histOp" type="range" min="0" max="1" step="0.05" value="0.6">
+  <p class="small" id="histNote"></p>
+
+  <label class="small" style="margin-top:14px;display:block">Hărți premium (plătite)</label>
+  <div id="premStatus" class="small premst">—</div>
+  <div class="seg premseg" id="premSeg"></div>
+  <p class="small" id="premNote"></p>
+</section>
+
+<!-- SOS / urgență -->
+<section id="panelSos" class="panel sos">
+  <div class="ptop"><b>Urgență</b><button class="close">✕</button></div>
+
+  <div id="sosArm">
+    <p class="small">Pentru animal rănit sau urgența ta. Glisează ca să confirmi — nu pornește din greșeală.</p>
+    <div id="sosSlide" class="sosslide">
+      <div class="track"><span class="hint">Glisează spre dreapta →</span></div>
+      <div id="sosKnob" class="knob">SOS</div>
+    </div>
+  </div>
+
+  <div id="sosActions" style="display:none">
+    <div class="soscoord">
+      <div class="small">Locația ta acum:</div>
+      <div id="sosLat" class="big">—</div>
+      <div id="sosLng" class="big">—</div>
+      <div class="small" id="sosAcc"></div>
+    </div>
+    <a id="sosCall" class="soscall" href="tel:112">📞 Sună la 112</a>
+    <div class="row">
+      <button id="sosWa" class="sosshare">💬 Trimite locația (WhatsApp)</button>
+      <button id="sosSms" class="sosshare">✉ Trimite locația (SMS)</button>
+    </div>
+    <button id="sosCopy" class="ghost">⧉ Copiază locația</button>
+    <p class="small">112 e numărul unic de urgență. Pentru animale poți cere și la 112 să te îndrume (poliție/jandarmi/protecția animalelor).</p>
+  </div>
+</section>
+
+<div id="toast"></div>
+
+<script src="map.js"></script>
+<script src="app.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+</body>
+</html>

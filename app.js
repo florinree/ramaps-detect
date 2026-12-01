@@ -1,0 +1,612 @@
+"use strict";
+// ======================================================================
+//  Detector Maps – urmărire traseu, găsiri, avertizare zone scanate,
+//  busolă + revenire la punct, jurnal + statistici. Date salvate pe telefon.
+// ======================================================================
+
+// ---------- stocare (IndexedDB) ----------
+const DB = (() => {
+  let db = null;
+  function open(){
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("detector", 1);
+      r.onupgradeneeded = () => { const d = r.result;
+        if (!d.objectStoreNames.contains("sessions")) d.createObjectStore("sessions", {keyPath: "id"});
+        if (!d.objectStoreNames.contains("finds")) d.createObjectStore("finds", {keyPath: "id"});
+      };
+      r.onsuccess = () => { db = r.result; res(db); };
+      r.onerror = () => rej(r.error);
+    });
+  }
+  const tx = (store, mode) => db.transaction(store, mode).objectStore(store);
+  const put = (store, v) => new Promise((res, rej) => { const r = tx(store, "readwrite").put(v); r.onsuccess = res; r.onerror = () => rej(r.error); });
+  const del = (store, k) => new Promise((res, rej) => { const r = tx(store, "readwrite").delete(k); r.onsuccess = res; r.onerror = () => rej(r.error); });
+  const all = store => new Promise((res, rej) => { const r = tx(store, "readonly").getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  return {open, put, del, all};
+})();
+
+// ---------- stare ----------
+const App = {
+  map: null, pos: null, heading: null, watchId: null,
+  scanning: false, session: null, pastPoints: [], grid: new Map(),
+  finds: [], sessions: [], navTarget: null, wakeLock: null,
+  lastAlert: 0, alertedCells: new Set(),
+  THRESH: 5,   // metri: cât de aproape de o zonă scanată = avertizare
+};
+const $ = s => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const fmtLen = m => m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(2) + " km";
+const fmtDur = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + " min " + (s % 60) + " s"; };
+
+// ---------- sunet + vibrație ----------
+let actx = null;
+function beep(freq = 880, ms = 160){
+  try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.type = "sine"; o.connect(g); g.connect(actx.destination);
+    g.gain.setValueAtTime(0.0001, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.3, actx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + ms / 1000);
+    o.start(); o.stop(actx.currentTime + ms / 1000 + 0.02);
+  }catch(e){}
+}
+function vibrate(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
+
+// ---------- grilă pentru zone scanate (căutare rapidă) ----------
+function cellKey(lat, lng){ return Math.round(lat * 11000) + ":" + Math.round(lng * 11000 * Math.cos(lat * Math.PI / 180)); }
+function addToGrid(lat, lng){ const k = cellKey(lat, lng); let a = App.grid.get(k); if (!a){ a = []; App.grid.set(k, a); } a.push({lat, lng}); }
+function nearScanned(lat, lng){
+  const base = cellKey(lat, lng).split(":").map(Number);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++){
+    const a = App.grid.get((base[0] + dx) + ":" + (base[1] + dy));
+    if (!a) continue;
+    for (const p of a) if (SlippyMap.distMeters({lat, lng}, p) <= App.THRESH) return p;
+  }
+  return null;
+}
+
+// ---------- GPS ----------
+function startGps(){
+  if (!navigator.geolocation){ status("Telefonul nu dă acces la GPS."); return; }
+  App.watchId = navigator.geolocation.watchPosition(onPos, onGpsErr, {enableHighAccuracy: true, maximumAge: 1000, timeout: 15000});
+}
+function onGpsErr(e){ status("GPS: " + (e.code === 1 ? "acces refuzat (permite localizarea)" : "semnal slab")); }
+function onPos(p){
+  const lat = p.coords.latitude, lng = p.coords.longitude, acc = p.coords.accuracy;
+  App.pos = {lat, lng, acc, t: Date.now()};
+  if (App.heading == null && p.coords.heading != null && !isNaN(p.coords.heading)) App.heading = p.coords.heading;
+  status(`GPS ±${Math.round(acc)} m`);
+  if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
+  if (App.follow) App.map.setView(lat, lng);
+  if (App.scanning) recordPoint(lat, lng, acc);
+  else checkProximity(lat, lng);   // avertizează și fără scanare activă
+  if (App.returning) updateReturnGuidance(lat, lng);
+  if ($("#sosActions") && $("#sosActions").style.display !== "none" && $("#panelSos").classList.contains("show")) fillSosCoords();
+  App.map.render(); updateCompass();
+}
+
+function recordPoint(lat, lng, acc){
+  const s = App.session, prev = s.points[s.points.length - 1];
+  if (prev){ const d = SlippyMap.distMeters(prev, {lat, lng}); if (d < 1.2) return; s.distance += d; }
+  s.points.push({lat, lng, acc, t: Date.now()});
+  checkProximity(lat, lng);
+  if (s.points.length % 10 === 0) DB.put("sessions", s);
+}
+
+function checkProximity(lat, lng){
+  const hit = nearScanned(lat, lng);
+  if (hit){
+    const ck = cellKey(lat, lng);
+    const now = Date.now();
+    if (now - App.lastAlert > 4000 && !App.alertedCells.has(ck)){
+      App.lastAlert = now; App.alertedCells.add(ck);
+      setTimeout(() => App.alertedCells.delete(ck), 15000);
+      beep(620, 220); setTimeout(() => beep(620, 220), 260); vibrate([150, 80, 150]);
+      toast("⚠ Zonă deja scanată aici");
+    }
+  }
+}
+
+// ---------- scanare ----------
+async function toggleScan(){
+  if (App.scanning){
+    App.scanning = false; const s = App.session; s.end = Date.now();
+    await DB.put("sessions", s);
+    // adaugă punctele în grila de zone scanate (pentru viitor)
+    s.points.forEach(p => addToGrid(p.lat, p.lng));
+    App.sessions.push(s); App.session = null;
+    releaseWake();
+    setScanUI(false); toast("Scanare oprită · " + fmtLen(s.distance));
+  } else {
+    if (!App.pos){ toast("Aștept semnal GPS…"); return; }
+    App.session = {id: uid(), start: Date.now(), end: null, points: [], distance: 0};
+    App.scanning = true; App.follow = true; requestWake();
+    setScanUI(true); beep(980, 120); toast("Scanare pornită");
+  }
+}
+function setScanUI(on){
+  const b = $("#btnScan"); b.classList.toggle("on", on);
+  b.querySelector(".lbl").textContent = on ? "Stop scanare" : "Start scanare";
+  b.querySelector(".ico").textContent = on ? "■" : "▶";
+  $("#recDot").style.display = on ? "block" : "none";
+}
+
+// ---------- wake lock (ține ecranul aprins în timpul scanării) ----------
+async function requestWake(){ try{ App.wakeLock = await navigator.wakeLock.request("screen"); }catch(e){} }
+function releaseWake(){ try{ App.wakeLock && App.wakeLock.release(); App.wakeLock = null; }catch(e){} }
+document.addEventListener("visibilitychange", () => { if (App.scanning && document.visibilityState === "visible" && !App.wakeLock) requestWake(); });
+
+// ---------- găsiri ----------
+function openFindForm(){
+  if (!App.pos){ toast("Aștept semnal GPS…"); return; }
+  $("#findNote").value = ""; $("#findPhotoPrev").style.display = "none"; $("#findPhoto").value = ""; App._photo = null;
+  $("#findWhere").textContent = `aici: ${App.pos.lat.toFixed(5)}, ${App.pos.lng.toFixed(5)} · ±${Math.round(App.pos.acc)} m`;
+  show("#panelFind");
+}
+$("#findPhoto") && null;
+async function saveFind(){
+  const f = {id: uid(), lat: App.pos.lat, lng: App.pos.lng, acc: App.pos.acc, t: Date.now(),
+             note: $("#findNote").value.trim(), photo: App._photo || null, sessionId: App.session ? App.session.id : null};
+  await DB.put("finds", f); App.finds.push(f);
+  hide("#panelFind"); App.map.render(); beep(1200, 120); toast("Găsire salvată");
+}
+function photoChosen(e){
+  const file = e.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = () => { // redimensionează la max 1024px ca să nu umple memoria
+    const img = new Image();
+    img.onload = () => {
+      const max = 1024, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = img.width * sc; c.height = img.height * sc;
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      App._photo = c.toDataURL("image/jpeg", 0.8);
+      const pv = $("#findPhotoPrev"); pv.src = App._photo; pv.style.display = "block";
+    };
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+
+
+// ---------- căutare obiect pe Google ----------
+function googleSearch(note){
+  const q = (note && note.trim()) || "identificare obiect detector de metale";
+  window.open("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(q), "_blank", "noopener");
+}
+
+// ---------- busolă + navigare ----------
+function updateCompass(){
+  const panel = $("#panelNav"); if (!panel.classList.contains("show")) return;
+  const needle = $("#needle"), arrow = $("#navArrow");
+  if (App.heading != null) needle.style.transform = `rotate(${-App.heading}deg)`;
+  if (App.navTarget && App.pos){
+    const d = SlippyMap.distMeters(App.pos, App.navTarget);
+    const brg = SlippyMap.bearing(App.pos, App.navTarget);
+    const rel = App.heading != null ? brg - App.heading : brg;
+    arrow.style.transform = `rotate(${rel}deg)`;
+    $("#navDist").textContent = fmtLen(d);
+    $("#navName").textContent = App.navTarget.name || "țintă";
+    if (d < 2){ $("#navDist").textContent = "ai ajuns!"; }
+  } else { $("#navDist").textContent = "—"; $("#navName").textContent = "alege o țintă din jurnal"; }
+}
+function navigateTo(t){ App.navTarget = t; show("#panelNav"); updateCompass(); App.map.render(); }
+function enableCompass(){
+  const handler = e => {
+    let h = null;
+    if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;           // iOS
+    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;                // Android (absolut)
+    else if (e.alpha != null) h = 360 - e.alpha;
+    if (h != null){ App.heading = (h + 360) % 360; updateCompass(); }
+  };
+  if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission){
+    DeviceOrientationEvent.requestPermission().then(r => { if (r === "granted") window.addEventListener("deviceorientation", handler); }).catch(() => {});
+  } else {
+    window.addEventListener("deviceorientationabsolute", handler);
+    window.addEventListener("deviceorientation", handler);
+  }
+}
+
+// ---------- predicție: zone promițătoare din densitatea găsirilor ----------
+function clusterFinds(finds, radius){
+  const used = new Array(finds.length).fill(false), clusters = [];
+  for (let i = 0; i < finds.length; i++){
+    if (used[i]) continue;
+    const items = [finds[i]]; used[i] = true;
+    for (let qi = 0; qi < items.length; qi++){
+      for (let j = 0; j < finds.length; j++){
+        if (used[j]) continue;
+        if (SlippyMap.distMeters(items[qi], finds[j]) <= radius){ used[j] = true; items.push(finds[j]); }
+      }
+    }
+    const lat = items.reduce((a, f) => a + f.lat, 0) / items.length;
+    const lng = items.reduce((a, f) => a + f.lng, 0) / items.length;
+    const rad = Math.max(15, ...items.map(f => SlippyMap.distMeters({lat, lng}, f)));
+    clusters.push({lat, lng, items, radius: rad});
+  }
+  return clusters;
+}
+function predict(){
+  App.showHeat = !App.showHeat;
+  $("#btnPredict").classList.toggle("on", App.showHeat);
+  if (!App.showHeat){ App.predict = null; App.map.render(); return; }
+  if (App.finds.length < 1){ toast("Nicio găsire încă. Marchează ce găsești, apoi apasă Predicție."); App.showHeat = false; $("#btnPredict").classList.remove("on"); return; }
+  const clusters = clusterFinds(App.finds, 40).sort((a, b) => b.items.length - a.items.length);
+  App.predict = {clusters};
+  const best = clusters[0];
+  const NEED = 3;
+  if (best && best.items.length >= NEED){
+    App.follow = false; App.map.setView(best.lat, best.lng);
+    // sugestie: dacă poziția ta e în afara zonei, dă și direcția
+    let extra = "";
+    if (App.pos){ const d = SlippyMap.distMeters(App.pos, best); if (d > best.radius + 10){ const dir = bearingName(SlippyMap.bearing(App.pos, best)); extra = ` · e la ${fmtLen(d)} spre ${dir}`; } }
+    toast(`🔮 Zonă promițătoare: ${best.items.length} găsiri pe ~${Math.round(best.radius)} m. Caută în jur, pe porțiunile încă nescanate${extra}.`);
+  } else {
+    const have = best ? best.items.length : 0;
+    toast(`Prea puține găsiri pentru o estimare sigură (cea mai densă zonă are ${have}, e nevoie de ~${NEED}). Harta arată totuși unde ai găsit mai mult.`);
+  }
+  App.map.render();
+}
+function bearingName(b){ return ["N", "NE", "E", "SE", "S", "SV", "V", "NV"][Math.round(b / 45) % 8]; }
+
+// ---------- traseu de întoarcere (paralel, teren proaspăt) ----------
+function localFrame(lat0, lng0){
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  return {
+    toXY: (lat, lng) => ({x: (lng - lng0) * kx, y: (lat - lat0) * ky}),
+    toLL: (x, y) => ({lat: lat0 + y / ky, lng: lng0 + x / kx}),
+  };
+}
+// decimează traseul ca să fie neted, apoi îl mută lateral cu "off" metri și îl inversează
+function buildReturnPath(points, off){
+  const pts = simplify(points, 2);
+  if (pts.length < 2) return [];
+  const F = localFrame(pts[0].lat, pts[0].lng);
+  const P = pts.map(p => F.toXY(p.lat, p.lng));
+  const out = [];
+  for (let i = 0; i < P.length; i++){
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+    let tx = b.x - a.x, ty = b.y - a.y; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+    const nx = -ty, ny = tx;                       // normala la stânga sensului de mers
+    out.push(F.toLL(P[i].x + nx * off, P[i].y + ny * off));
+  }
+  return out.reverse();                            // pornește de unde ești, spre start
+}
+// Ramer–Douglas–Peucker simplu (metri)
+function simplify(points, tolM){
+  if (points.length < 3) return points.slice();
+  const F = localFrame(points[0].lat, points[0].lng);
+  const P = points.map(p => ({...F.toXY(p.lat, p.lng), o: p}));
+  const keep = new Array(P.length).fill(false); keep[0] = keep[P.length - 1] = true;
+  (function rdp(s, e){
+    let dmax = 0, idx = -1;
+    for (let i = s + 1; i < e; i++){ const d = segDist(P[i], P[s], P[e]); if (d > dmax){ dmax = d; idx = i; } }
+    if (dmax > tolM && idx > 0){ keep[idx] = true; rdp(s, idx); rdp(idx, e); }
+  })(0, P.length - 1);
+  return P.filter((_, i) => keep[i]).map(p => p.o);
+}
+function segDist(p, a, b){
+  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+// abaterea (metri) a poziției față de o linie (lista latlng) + punctul de urmărit în față
+function crossTrack(pos, path){
+  if (!path || path.length < 2) return null;
+  const F = localFrame(pos.lat, pos.lng); const q = F.toXY(pos.lat, pos.lng);
+  let best = 1e9, bi = 0, bt = 0;
+  for (let i = 0; i < path.length - 1; i++){
+    const a = F.toXY(path[i].lat, path[i].lng), b = F.toXY(path[i + 1].lat, path[i + 1].lng);
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+    let t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2; t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy));
+    if (d < best){ best = d; bi = i; bt = t; }
+  }
+  const look = Math.min(path.length - 1, bi + 1 + Math.round(bt));
+  return {dev: best, ahead: path[look], done: SlippyMap.distMeters(pos, path[path.length - 1]) < 4};
+}
+function startReturn(){
+  const src = App.scanning ? App.session.points : (App.sessions.length ? App.sessions[App.sessions.length - 1].points : null);
+  if (!src || src.length < 2){ toast("Întâi fă o scanare (traseul dus)."); return; }
+  const off = Math.min(5, +$("#offset").value);
+  App.returnPath = buildReturnPath(src, off); App.returning = true;
+  $("#btnReturn").style.display = "none"; $("#btnReturnStop").style.display = "";
+  hide("#panelNav"); App.navTarget = null;
+  $("#returnBar").classList.add("show");
+  App.map.render(); toast("Traseu de întoarcere gata. Mergi pe linia mov, la " + off + " m de traseul dus.");
+}
+function stopReturn(){
+  App.returning = false; App.returnPath = null;
+  $("#btnReturn").style.display = ""; $("#btnReturnStop").style.display = "none";
+  $("#returnBar").classList.remove("show", "ok", "off"); App.map.render();
+}
+function updateReturnGuidance(lat, lng){
+  const ct = crossTrack({lat, lng}, App.returnPath); if (!ct) return;
+  const bar = $("#returnBar");
+  bar.textContent = "↩ Întoarcere · abatere " + ct.dev.toFixed(1) + " m";
+  const over = ct.dev > 5;
+  bar.classList.toggle("off", over); bar.classList.toggle("ok", !over);
+  if (over && Date.now() - (App._retAlert || 0) > 3000){ App._retAlert = Date.now(); beep(500, 150); vibrate(120); }
+  App.navTarget = ct.ahead ? {lat: ct.ahead.lat, lng: ct.ahead.lng, name: "întoarcere"} : null;
+  if (ct.done){ toast("Ai ajuns la start. Traseu de întoarcere complet."); stopReturn(); }
+}
+
+// ---------- desen pe hartă ----------
+function draw(g){
+  const m = App.map, w = m.w, h = m.h;
+  g.clearRect(0, 0, w, h);
+  // predicție: pată de căldură pe densitatea găsirilor
+  if (App.showHeat && App.finds.length){
+    g.save(); g.globalCompositeOperation = "lighter";
+    const rpx = f => Math.max(28, 35 / metersPerPixel(f.lat, m.z));
+    App.finds.forEach(f => {
+      const p = m.latLngToScreen(f.lat, f.lng); const R = rpx(f);
+      if (p.x < -R || p.x > w + R || p.y < -R || p.y > h + R) return;
+      const grd = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+      grd.addColorStop(0, "rgba(255,80,40,.45)"); grd.addColorStop(1, "rgba(255,80,40,0)");
+      g.fillStyle = grd; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.fill();
+    });
+    g.restore();
+    // conturul zonelor promițătoare
+    if (App.predict){ App.predict.clusters.forEach(c => { if (c.items.length < 3) return; const p = m.latLngToScreen(c.lat, c.lng); const R = c.radius / metersPerPixel(c.lat, m.z); g.strokeStyle = "rgba(255,210,60,.9)"; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = "#ffd23c"; g.font = "bold 13px system-ui"; g.fillText(c.items.length + " găsiri", p.x + 6, p.y - R - 4); }); }
+  }
+  // zone scanate anterior (toate sesiunile încărcate)
+  g.strokeStyle = "rgba(120,200,255,.5)"; g.lineWidth = 10; g.lineCap = "round"; g.lineJoin = "round";
+  App.sessions.forEach(s => drawTrack(g, s.points, "rgba(90,170,240,.35)", 11));
+  // traseul sesiunii curente
+  if (App.session) drawTrack(g, App.session.points, "rgba(46,224,127,.9)", 5);
+  // traseul de întoarcere (ghid)
+  if (App.returnPath && App.returnPath.length > 1){
+    drawTrack(g, App.returnPath, "rgba(210,80,255,.9)", 4);
+    g.setLineDash([2, 6]); drawTrack(g, App.returnPath, "rgba(255,255,255,.5)", 1); g.setLineDash([]);
+    if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.fillStyle = "#d250ff"; g.beginPath(); g.arc(p.x, p.y, 6, 0, 7); g.fill(); }
+  }
+  // găsiri
+  App.finds.forEach(f => {
+    const p = m.latLngToScreen(f.lat, f.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
+    g.fillStyle = "#ffcf33"; g.strokeStyle = "#5a4a00"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y - 10, 7, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x, p.y + 4); g.lineTo(p.x + 6, p.y - 6); g.closePath(); g.fill(); g.stroke();
+  });
+  // ținta de navigare
+  if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.strokeStyle = "#ff4d6d"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 10, 12, 0, 7); g.stroke(); }
+  // poziția curentă
+  if (App.pos){
+    const p = m.latLngToScreen(App.pos.lat, App.pos.lng);
+    const rPx = App.pos.acc / metersPerPixel(App.pos.lat, m.z);
+    g.fillStyle = "rgba(54,181,255,.15)"; g.strokeStyle = "rgba(54,181,255,.5)"; g.lineWidth = 1;
+    g.beginPath(); g.arc(p.x, p.y, Math.min(120, Math.max(8, rPx)), 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#36b5ff"; g.strokeStyle = "#fff"; g.lineWidth = 3;
+    g.beginPath(); g.arc(p.x, p.y, 8, 0, 7); g.fill(); g.stroke();
+    if (App.heading != null){ g.save(); g.translate(p.x, p.y); g.rotate(App.heading * Math.PI / 180); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, -16); g.lineTo(5, -8); g.lineTo(-5, -8); g.closePath(); g.fill(); g.restore(); }
+  }
+}
+function drawTrack(g, pts, color, width){
+  if (!pts || pts.length < 2) return; const m = App.map;
+  g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  let started = false;
+  for (const pt of pts){ const s = m.latLngToScreen(pt.lat, pt.lng); if (!started){ g.moveTo(s.x, s.y); started = true; } else g.lineTo(s.x, s.y); }
+  g.stroke();
+}
+function metersPerPixel(lat, z){ return 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z); }
+
+// ---------- jurnal + statistici + export ----------
+function openJournal(){
+  const totFinds = App.finds.length;
+  const totDist = App.sessions.reduce((a, s) => a + (s.distance || 0), 0) + (App.session ? App.session.distance : 0);
+  const totTime = App.sessions.reduce((a, s) => a + ((s.end || Date.now()) - s.start), 0);
+  $("#statFinds").textContent = totFinds;
+  $("#statDist").textContent = fmtLen(totDist);
+  $("#statTime").textContent = fmtDur(totTime);
+  $("#statSess").textContent = App.sessions.length;
+  const list = $("#findList"); list.innerHTML = "";
+  [...App.finds].sort((a, b) => b.t - a.t).forEach(f => {
+    const el = document.createElement("div"); el.className = "findItem";
+    el.innerHTML = `${f.photo ? `<img src="${f.photo}">` : `<div class="noimg">🔎</div>`}
+      <div class="fi"><b>${esc(f.note || "Fără notă")}</b>
+      <div class="small">${new Date(f.t).toLocaleString()} · ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}</div></div>
+      <div class="fa"><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
+    el.querySelector(".gg").onclick = () => googleSearch(f.note);
+    el.querySelector(".goto").onclick = () => { navigateTo({lat: f.lat, lng: f.lng, name: f.note || "găsire"}); hide("#panelJournal"); App.map.setView(f.lat, f.lng); };
+    el.querySelector(".del").onclick = async () => { if (confirm("Ștergi găsirea?")){ await DB.del("finds", f.id); App.finds = App.finds.filter(x => x.id !== f.id); openJournal(); App.map.render(); } };
+    list.appendChild(el);
+  });
+  show("#panelJournal");
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function exportGPX(){
+  let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Detector Maps">\n`;
+  App.finds.forEach(f => { g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time></wpt>\n`; });
+  App.sessions.forEach((s, i) => { g += `  <trk><name>Scanare ${i + 1}</name><trkseg>\n`;
+    s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
+    g += `  </trkseg></trk>\n`; });
+  g += `</gpx>`;
+  download("detector.gpx", g, "application/gpx+xml");
+}
+function exportCSV(){
+  let c = "data,lat,lng,precizie_m,nota\n";
+  App.finds.forEach(f => { c += `${new Date(f.t).toISOString()},${f.lat},${f.lng},${Math.round(f.acc || 0)},"${(f.note || "").replace(/"/g, '""')}"\n`; });
+  download("gasiri.csv", c, "text/csv");
+}
+function download(name, text, type){
+  const b = new Blob([text], {type}); const a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- UI mici ----------
+function status(t){ $("#gps").textContent = t; }
+let toastT = null;
+function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), 2600); }
+function show(sel){ $(sel).classList.add("show"); }
+function hide(sel){ $(sel).classList.remove("show"); }
+
+// ---------- SOS / urgență ----------
+function sosMessage(){
+  const p = App.pos;
+  if (!p) return "URGENȚĂ! Am nevoie de ajutor. (locația GPS nu e încă disponibilă)";
+  return `URGENȚĂ! Am nevoie de ajutor. Locația mea: ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} (±${Math.round(p.acc)} m). Pe hartă: https://www.google.com/maps?q=${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+}
+function openSos(){
+  resetSosSlide();
+  $("#sosArm").style.display = "";
+  $("#sosActions").style.display = "none";
+  show("#panelSos");
+}
+function fillSosCoords(){
+  const p = App.pos;
+  if (p){ $("#sosLat").textContent = p.lat.toFixed(5); $("#sosLng").textContent = p.lng.toFixed(5); $("#sosAcc").textContent = "precizie ±" + Math.round(p.acc) + " m"; }
+  else { $("#sosLat").textContent = "aștept GPS…"; $("#sosLng").textContent = ""; $("#sosAcc").textContent = "pornește localizarea"; }
+}
+function sosConfirmed(){
+  $("#sosArm").style.display = "none";
+  $("#sosActions").style.display = "";
+  fillSosCoords();
+  beep(1400, 120); setTimeout(() => beep(1750, 170), 150); vibrate([200, 80, 200]);
+}
+function resetSosSlide(){ const k = $("#sosKnob"); if (k) k.style.left = "4px"; }
+function wireSosSlide(){
+  const slide = $("#sosSlide"), knob = $("#sosKnob");
+  if (!slide || !knob) return;
+  let dragging = false, startX = 0, startLeft = 4, maxLeft = 4;
+  const bounds = () => { maxLeft = slide.clientWidth - knob.offsetWidth - 4; };
+  knob.addEventListener("pointerdown", e => { dragging = true; bounds(); try{ knob.setPointerCapture(e.pointerId); }catch(_){} startX = e.clientX; startLeft = parseFloat(knob.style.left) || 4; });
+  knob.addEventListener("pointermove", e => { if (!dragging) return; let L = startLeft + (e.clientX - startX); L = Math.max(4, Math.min(maxLeft, L)); knob.style.left = L + "px"; });
+  const end = () => { if (!dragging) return; dragging = false; bounds(); const L = parseFloat(knob.style.left) || 4; if (L >= maxLeft - 6){ knob.style.left = maxLeft + "px"; sosConfirmed(); } else { knob.style.left = "4px"; } };
+  knob.addEventListener("pointerup", end); knob.addEventListener("pointercancel", end);
+}
+function sosWhatsApp(){ window.open("https://wa.me/?text=" + encodeURIComponent(sosMessage()), "_blank", "noopener"); }
+function sosSms(){ window.location.href = "sms:?body=" + encodeURIComponent(sosMessage()); }
+function sosCopy(){ try{ navigator.clipboard.writeText(sosMessage()); toast("Locație copiată"); }catch(e){ toast("Nu pot copia"); } }
+
+// ---------- hărți premium (acces limitat, servite de serverul tău) ----------
+// ▼▼▼ PUNE AICI adresa serverului tău (vezi ghidul CUM_PUN_HARTI.md). Lasă gol dacă n-ai server. ▼▼▼
+const PREMIUM_API = "";   // ex: "https://harti-detector.numele-tau.workers.dev"
+const Prem = { token: null, exp: 0, maps: [], active: null };
+const premBase = () => PREMIUM_API.replace(/\/+$/, "");
+function premLoadCache(){ try{ const c = JSON.parse(localStorage.getItem("prem") || "null"); if (c){ Prem.token = c.token; Prem.exp = c.exp; Prem.maps = c.maps || []; } }catch(e){} }
+function premSave(){ try{ localStorage.setItem("prem", JSON.stringify({token: Prem.token, exp: Prem.exp, maps: Prem.maps})); }catch(e){} }
+async function premInit(){
+  premLoadCache();
+  if (!PREMIUM_API){ premRender(); return; }
+  try{
+    if (!Prem.token){
+      // prima pornire = instalare: cerem tokenul valabil 3 zile
+      const r = await fetch(premBase() + "/register"); const j = await r.json();
+      Prem.token = j.token; Prem.exp = j.exp; Prem.maps = j.maps || []; premSave();
+    } else if (Date.now() <= Prem.exp){
+      // reîmprospătează doar lista de hărți (nu reseta cele 3 zile)
+      const r = await fetch(premBase() + "/maps"); const j = await r.json(); if (j.maps){ Prem.maps = j.maps; premSave(); }
+    }
+  }catch(e){ /* offline: folosim ce avem în cache */ }
+  premRender();
+}
+function premLeftMs(){ return Math.max(0, Prem.exp - Date.now()); }
+function premFmtLeft(){
+  const ms = premLeftMs(); if (ms <= 0) return "";
+  const h = ms / 3600000;
+  if (h >= 24) return Math.floor(h / 24) + " zile " + Math.floor(h % 24) + " h";
+  if (h >= 1) return Math.floor(h) + " h " + Math.floor((ms % 3600000) / 60000) + " min";
+  return Math.ceil(ms / 60000) + " min";
+}
+function premRender(){
+  const seg = $("#premSeg"), st = $("#premStatus"), note = $("#premNote");
+  if (!seg) return;
+  seg.innerHTML = "";
+  if (!PREMIUM_API){ st.textContent = "Neconfigurat — adaugă adresa serverului în aplicație (vezi ghidul)."; note.textContent = ""; return; }
+  const expired = premLeftMs() <= 0;
+  if (!Prem.maps.length) st.textContent = "Nu s-a putut contacta serverul (ai nevoie de internet la prima pornire).";
+  else if (expired) st.textContent = "⛔ Perioada de 3 zile a expirat. Hărțile premium nu mai sunt disponibile.";
+  else st.textContent = "✓ Acces activ · mai ai " + premFmtLeft();
+  const off = document.createElement("button"); off.textContent = "Oprită"; off.dataset.prem = "";
+  off.className = Prem.active ? "" : "on"; off.onclick = () => premSelect(null); seg.appendChild(off);
+  Prem.maps.forEach(m => {
+    const b = document.createElement("button"); b.textContent = m.name; b.dataset.prem = m.id;
+    if (expired) b.disabled = true;
+    b.className = (Prem.active === m.id) ? "on" : "";
+    b.onclick = () => premSelect(m.id); seg.appendChild(b);
+  });
+  note.textContent = expired ? "Pentru reactivare va fi nevoie de o licență (se stabilește la lansare)." : "";
+}
+function premSelect(id){
+  if (!id){ Prem.active = null; App.map.setOverlay(null); premRender(); return; }
+  if (premLeftMs() <= 0){ toast("Perioada premium a expirat."); return; }
+  Prem.active = id;
+  // un singur strat suprapus: oprește harta istorică
+  document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === ""));
+  $("#histNote") && ($("#histNote").textContent = "");
+  const base = premBase(), tok = Prem.token;
+  App.map.setOverlay((x, y, z) => `${base}/t/${id}/${z}/${x}/${y}.png?k=${encodeURIComponent(tok)}`);
+  App.map.setOverlayOpacity(+$("#histOp").value);
+  premRender(); hide("#panelLayers");
+  toast("Hartă premium activată: " + ((Prem.maps.find(m => m.id === id) || {}).name || id));
+}
+
+// ---------- pornire ----------
+async function main(){
+  await DB.open();
+  App.sessions = (await DB.all("sessions")).filter(s => s.end);
+  App.finds = await DB.all("finds");
+  App.sessions.forEach(s => s.points.forEach(p => addToGrid(p.lat, p.lng)));
+  App.map = SlippyMap.create($("#map"));
+  App.map.onDraw(draw);
+  App.map.on("move", () => { App.follow = false; });
+  App.map.on("tap", e => { /* rezervat: adăugare manuală */ });
+
+  $("#btnScan").onclick = toggleScan;
+  $("#btnFind").onclick = openFindForm;
+  $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
+  $("#btnJournal").onclick = openJournal;
+  $("#btnPredict").onclick = predict;
+  $("#btnLayer").onclick = () => { premRender(); show("#panelLayers"); };
+  // SOS
+  $("#btnSos").onclick = openSos;
+  wireSosSlide();
+  $("#sosWa").onclick = sosWhatsApp;
+  $("#sosSms").onclick = sosSms;
+  $("#sosCopy").onclick = sosCopy;
+  // bază
+  document.querySelectorAll("#panelLayers [data-base]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#panelLayers [data-base]").forEach(x => x.classList.remove("on")); b.classList.add("on");
+    App.map.setSource(b.dataset.base);
+  });
+  // hartă istorică (presets / custom)
+  const EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
+  const EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
+  const HIST = {
+    pdt: {name: "Planuri Directoare de Tragere 1:20.000 (1916–1959)", url: EH + "mozaic_planuri_tragere_20k" + EHZ},
+    aus: {name: "Hartă austriacă 1:200.000", url: EH + "mozaic_austrian_200k" + EHZ},
+    sov: {name: "Hartă sovietică 1:50.000", url: EH + "mozaic_soviet_50k" + EHZ},
+  };
+  function setHist(key, custom){
+    document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === (key || "")));
+    Prem.active = null; premRender();   // strat suprapus unic: oprește premium dacă era activ
+    if (!key && !custom){ App.map.setOverlay(null); $("#histNote").textContent = ""; return; }
+    const url = custom || (HIST[key] && HIST[key].url);
+    if (!url){ App.map.setOverlay(null); return; }
+    App.map.setOverlay(SlippyMap.tmpl(url));
+    $("#histNote").textContent = custom ? "Strat propriu aplicat." :
+      HIST[key].name + " · Sursă: eHarta (geo-spatial.org), date deschise.";
+  }
+  document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
+  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
+  $("#histOp").oninput = e => { App.map.setOverlayOpacity(+e.target.value); $("#opV").textContent = Math.round(e.target.value * 100) + "%"; };
+  $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
+  $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
+  $("#findGoogle").onclick = () => googleSearch($("#findNote").value);
+  $("#btnCenter").onclick = () => { if (App.pos){ App.follow = true; App.map.setView(App.pos.lat, App.pos.lng); } };
+  document.querySelectorAll(".panel .close").forEach(b => b.onclick = () => hide("#" + b.closest(".panel").id));
+  $("#findSave").onclick = saveFind;
+  $("#findPhoto").onchange = photoChosen;
+  $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
+  $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
+  $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
+
+  startGps(); enableCompass(); premInit();
+  setInterval(() => { if (App.scanning) App.map.render(); }, 1000);
+  // reîmprospătează afișajul timpului rămas la premium cât e deschis panoul
+  setInterval(() => { if ($("#panelLayers").classList.contains("show") && PREMIUM_API) premRender(); }, 30000);
+}
+main();
+
+// pentru teste automate
+window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs};
+window.__prem = Prem;
