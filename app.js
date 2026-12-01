@@ -569,12 +569,9 @@ async function main(){
     App.map.setSource(b.dataset.base);
   });
   // hartă istorică (presets / custom)
-  const EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
-  const EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
   const HIST = {
-    pdt: {name: "Planuri Directoare de Tragere 1:20.000 (1916–1959)", url: EH + "mozaic_planuri_tragere_20k" + EHZ},
-    aus: {name: "Hartă austriacă 1:200.000", url: EH + "mozaic_austrian_200k" + EHZ},
-    sov: {name: "Hartă sovietică 1:50.000", url: EH + "mozaic_soviet_50k" + EHZ},
+    hab2: {name: "Habsburg – Al II-lea Ridicare Militară (1806–1869)", url: "https://maps.arcanum.com/en/map/secondsurvey-romania/{z}/{x}/{y}.png"},
+    hab3: {name: "Habsburg – Al III-lea Ridicare Militară (1869–1887)", url: "https://maps.arcanum.com/en/map/thirdsurvey25000/{z}/{x}/{y}.png"},
   };
   function setHist(key, custom){
     document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === (key || "")));
@@ -584,7 +581,7 @@ async function main(){
     if (!url){ App.map.setOverlay(null); return; }
     App.map.setOverlay(SlippyMap.tmpl(url));
     $("#histNote").textContent = custom ? "Strat propriu aplicat." :
-      HIST[key].name + " · Sursă: eHarta (geo-spatial.org), date deschise.";
+      HIST[key].name + " · Sursă Arcanum/mapire — verifică dreptul de folosire înainte de a vinde aplicația.";
   }
   document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
   $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
