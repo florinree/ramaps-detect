@@ -335,7 +335,8 @@ function updateReturnGuidance(lat, lng){
 }
 
 // ---------- întoarcere la punctul de plecare (pe la obiecte) ----------
-function markStart(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){} toast("Punct de plecare marcat aici."); }
+function markCar(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); localStorage.setItem("dj_car", JSON.stringify(App.pos)); }catch(e){} if (App.map) App.map.render(); toast("🚗 Mașina / plecarea marcată aici."); }
+function markStart(){ markCar(); }
 function buildHomeRoute(){
   if (!App.pos || !App.start) return null;
   const F = localFrame(App.pos.lat, App.pos.lng);
@@ -411,6 +412,15 @@ function draw(g){
     drawTrack(g, App.homePath, "rgba(255,180,40,.95)", 4);
     g.setLineDash([2, 6]); drawTrack(g, App.homePath, "rgba(255,255,255,.55)", 1); g.setLineDash([]);
     App.homePath.forEach((pt, i) => { const sp = m.latLngToScreen(pt.lat, pt.lng); g.fillStyle = (i === App.homePath.length - 1) ? "#2ee07f" : "#ffb428"; g.beginPath(); g.arc(sp.x, sp.y, 5, 0, 7); g.fill(); });
+  }
+  // mașina / punctul de plecare
+  if (App.start){
+    const sp = m.latLngToScreen(App.start.lat, App.start.lng);
+    if (!(sp.x < -30 || sp.x > w + 30 || sp.y < -30 || sp.y > h + 30)){
+      g.save(); g.font = "22px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(sp.x, sp.y, 15, 0, 7); g.fill();
+      g.fillText("🚗", sp.x, sp.y); g.restore();
+    }
   }
   // găsiri
   App.finds.forEach(f => {
@@ -782,7 +792,7 @@ async function main(){
   $("#btnPredict").onclick = predict;
   $("#btnLayer").onclick = () => { premRender(); show("#panelLayers"); };
   // SOS
-  $("#btnSos").onclick = openSos;
+  $("#btnSos").onclick = openSos; if ($("#btnCar")) $("#btnCar").onclick = markCar;
   wireSosSlide();
   $("#sosWa").onclick = sosWhatsApp;
   $("#sosSms").onclick = sosSms;
@@ -838,7 +848,7 @@ async function main(){
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
   $("#impTrack").onchange = importTrack;
-  $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
+  $("#navCar").onclick = markCar;
   $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
 
   startGps(); enableCompass(); premInit();
