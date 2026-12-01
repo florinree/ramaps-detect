@@ -493,12 +493,15 @@ async function shareTrack(){
 }
 async function importTrack(e){
   const f = e.target.files[0]; if (!f) return;
+  await importTrackText(await f.text());
+  e.target.value = "";
+}
+async function importTrackText(text){
   try{
-    const text = await f.text();
     const doc = new DOMParser().parseFromString(text, "application/xml");
     const pts = [...doc.getElementsByTagName("trkpt")].map(n => { const tm = n.getElementsByTagName("time")[0]; return {lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: (tm && Date.parse(tm.textContent)) || Date.now()}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
     const wpts = [...doc.getElementsByTagName("wpt")].map(n => { const nm = n.getElementsByTagName("name")[0]; return {id: uid(), lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: Date.now(), note: (nm ? nm.textContent : "primit") + " (primit)", photo: null, imported: true}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
-    if (!pts.length && !wpts.length){ toast("Fișierul nu conține traseu."); e.target.value = ""; return; }
+    if (!pts.length && !wpts.length){ toast("Fișierul nu conține traseu."); return; }
     let dist = 0; for (let i = 1; i < pts.length; i++) dist += SlippyMap.distMeters(pts[i - 1], pts[i]);
     if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
     for (const w of wpts){ await DB.put("finds", w); App.finds.push(w); }
@@ -508,7 +511,6 @@ async function importTrack(e){
     hide("#panelJournal");
     toast("Traseu importat: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : ""));
   }catch(err){ toast("Nu pot citi fișierul (format necunoscut)."); }
-  e.target.value = "";
 }
 function exportCSV(){
   let c = "data,lat,lng,precizie_m,nota\n";
@@ -688,10 +690,11 @@ async function loadInbox(markSeen){
     const inb = await api("/inbox"); Net.inbox = inb.items || [];
     const base = MSG_API.replace(/\/$/, "");
     $("#inboxList").innerHTML = Net.inbox.length ? Net.inbox.map(m => `<div class="msgrow ${m.seen ? "" : "unseen"}">
-      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">🔎</div>`}
-      <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.note || "")}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
-      <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}</div></div>`).join("") : "<div class='small'>(niciun mesaj primit)</div>";
+      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">${m.track ? "🧭" : "🔎"}</div>`}
+      <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.track ? "ți-a trimis un traseu" : (m.note || ""))}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
+      <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}${m.track ? `<button data-track="${m.id}">⤓ traseu</button>` : ""}</div></div>`).join("") : "<div class='small'>(niciun mesaj primit)</div>";
     $("#inboxList").querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); });
+    $("#inboxList").querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { try{ b.disabled = true; const j = await api("/track/" + b.dataset.track); await importTrackText(j.gpx); hide("#panelNet"); }catch(e){ toast(e.message); } b.disabled = false; });
     updateBadge(inb.unseen || 0);
     if (markSeen && inb.unseen){ for (const m of Net.inbox.filter(x => !x.seen)) api("/seen", "POST", { id: m.id }).catch(() => {}); }
   }catch(e){}
@@ -701,14 +704,14 @@ async function pollInbox(){
   if (!Net.token) return;
   try{ const inb = await api("/inbox"); updateBadge(inb.unseen || 0);
     const newest = (inb.items || [])[0];
-    if (newest && !newest.seen && newest.id !== Net.lastNotified){ Net.lastNotified = newest.id; toast("📩 Obiect nou de la " + newest.from + (newest.note ? ": " + newest.note : "")); beep(1100, 120); vibrate(80); }
+    if (newest && !newest.seen && newest.id !== Net.lastNotified){ Net.lastNotified = newest.id; toast("📩 Mesaj nou de la " + newest.from + (newest.note ? ": " + newest.note : "")); beep(1100, 120); vibrate(80); }
   }catch(e){}
 }
 let _sendFind = null;
 function openSend(find){
   if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
   if (!Net.friends.length){ toast("Adaugă întâi un prieten (👥)."); show("#panelNet"); netRender(); return; }
-  _sendFind = find;
+  _sendFind = find; _sendTrack = null; if ($("#sendTitle")) $("#sendTitle").textContent = "Trimite obiectul";
   $("#sendWho").innerHTML = Net.friends.map(u => `<button data-to="${esc(u)}" class="primary" style="margin-top:6px">Trimite lui ${esc(u)}</button>`).join("");
   $("#sendWho").querySelectorAll("[data-to]").forEach(b => b.onclick = () => doSend(b.dataset.to));
   $("#sendNote").textContent = (find.note || "obiect") + (find.lat ? " · " + (+find.lat).toFixed(5) + ", " + (+find.lng).toFixed(5) : "") + (find.photo ? " · cu poză" : "");
@@ -718,6 +721,26 @@ async function doSend(to){
   if (!_sendFind) return;
   try{ await api("/send", "POST", { to, note: _sendFind.note || "", lat: _sendFind.lat, lng: _sendFind.lng, image: _sendFind.photo || null });
     hide("#panelSend"); toast("Trimis către " + to + "."); _sendFind = null;
+  }catch(e){ toast(e.message); }
+}
+
+let _sendTrack = null;
+function openSendTrack(){
+  if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
+  if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
+  if (!Net.friends.length){ toast("Adaugă întâi un prieten (👥)."); show("#panelNet"); netRender(); return; }
+  _sendFind = null; _sendTrack = buildGPX();
+  const totDist = App.sessions.reduce((a, sX) => a + (sX.distance || 0), 0);
+  if ($("#sendTitle")) $("#sendTitle").textContent = "Trimite traseul";
+  $("#sendNote").textContent = "Traseu: " + fmtLen(totDist) + " · " + App.sessions.length + " sesiuni · " + App.finds.length + " obiecte";
+  $("#sendWho").innerHTML = Net.friends.map(u => `<button data-to="${esc(u)}" class="primary" style="margin-top:6px">Trimite lui ${esc(u)}</button>`).join("");
+  $("#sendWho").querySelectorAll("[data-to]").forEach(b => b.onclick = () => doSendTrack(b.dataset.to));
+  show("#panelSend");
+}
+async function doSendTrack(to){
+  if (!_sendTrack) return;
+  try{ await api("/sendtrack", "POST", { to, note: "traseu", gpx: _sendTrack });
+    hide("#panelSend"); toast("Traseu trimis către " + to + "."); _sendTrack = null;
   }catch(e){ toast(e.message); }
 }
 
@@ -753,6 +776,10 @@ async function main(){
   $("#btnLogin").onclick = netLogin; $("#btnReg").onclick = netRegister; $("#btnLogout").onclick = netLogout; $("#btnAddFr").onclick = addFriend;
   if (Net.token) netRender();
   setInterval(pollInbox, 60000);
+  // deschide un fișier .gpx direct cu aplicația (dacă e instalată)
+  if ("launchQueue" in window && window.launchQueue){
+    try{ window.launchQueue.setConsumer(async (pr) => { if (pr && pr.files && pr.files.length){ try{ const file = await pr.files[0].getFile(); importTrackText(await file.text()); }catch(e){} } }); }catch(e){}
+  }
   // bază
   document.querySelectorAll("#panelLayers [data-base]").forEach(b => b.onclick = () => {
     document.querySelectorAll("#panelLayers [data-base]").forEach(x => x.classList.remove("on")); b.classList.add("on");
@@ -792,7 +819,7 @@ async function main(){
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
   $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
-  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack;
+  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack; if ($("#sendTrackFriend")) $("#sendTrackFriend").onclick = openSendTrack;
   $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
   $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
 
@@ -804,5 +831,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack};
+window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openSendTrack, doSendTrack};
 window.__prem = Prem;

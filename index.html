@@ -91,7 +91,8 @@
     <div><span id="statEnergy">0</span><small>kcal</small></div>
   </div>
   <div class="row"><button id="exGpx">⬇ Export GPX</button><button id="exCsv">⬇ Export CSV</button></div>
-  <div class="row"><button id="shareTrack">📤 Trimite traseul</button><label class="impbtn">📥 Importă traseu<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
+  <div class="row"><button id="sendTrackFriend" class="primary">👥 Trimite traseul unui prieten</button></div>
+  <div class="row"><button id="shareTrack">📤 Share fișier</button><label class="impbtn">📥 Importă traseu<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
   <div id="findList"></div>
 </section>
 
@@ -182,7 +183,7 @@
 
 <!-- Trimite obiect către prieten -->
 <section id="panelSend" class="panel">
-  <div class="ptop"><b>Trimite obiectul</b><button class="close">✕</button></div>
+  <div class="ptop"><b id="sendTitle">Trimite obiectul</b><button class="close">✕</button></div>
   <p class="small" id="sendNote"></p>
   <div id="sendWho"></div>
 </section>
