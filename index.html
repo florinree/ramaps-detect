@@ -23,13 +23,13 @@
 <button id="btnLayer" title="Straturi hartă">🗺</button>
 <button id="btnSos" title="Urgență">SOS</button>
 <div id="returnBar"></div>
-<div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span></div>
+<div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><button id="ovMove" class="ovbtn" title="Mută harta veche">✥</button><button id="ovReset" class="ovbtn" title="Resetează poziția">⟲</button></div>
 
 <nav id="dock">
   <button id="btnScan" class="dockbtn"><span class="ico">▶</span><span class="lbl">Start scanare</span></button>
   <button id="btnFind" class="dockbtn find"><span class="ico">＋</span><span class="lbl">Am găsit</span></button>
   <button id="btnPredict" class="dockbtn"><span class="ico">🔮</span><span class="lbl">Predicție</span></button>
-  <button id="btnNav" class="dockbtn"><span class="ico">🧭</span><span class="lbl">Busolă</span></button>
+  <button id="btnNav" class="dockbtn"><span class="ico">↩</span><span class="lbl">Întoarcere</span></button>
   <button id="btnJournal" class="dockbtn"><span class="ico">☰</span><span class="lbl">Jurnal</span></button>
 </nav>
 
@@ -48,7 +48,7 @@
 
 <!-- Busolă / navigare -->
 <section id="panelNav" class="panel">
-  <div class="ptop"><b>Busolă și revenire la punct</b><button class="close">✕</button></div>
+  <div class="ptop"><b>Întoarcere</b><button class="close">✕</button></div>
   <div class="compass">
     <div id="needle" class="needle">N</div>
     <div id="navArrow" class="navarrow">➤</div>
@@ -59,6 +59,14 @@
     <button id="navToCar">↩ Du-mă la mașină</button>
   </div>
   <p class="small">Pentru o găsire anume: deschide Jurnalul și apasă 🧭 pe ea.</p>
+  <hr class="sep">
+  <b>Înapoi la punctul de plecare</b>
+  <p class="small">Te duce la locul de unde ai pornit, pe un traseu care trece pe la obiectele găsite (re-scanezi zonele bune). Arată distanța aproximativă.</p>
+  <div class="row">
+    <button id="navStart">🏁 Marchează plecarea aici</button>
+    <button id="navHome">↩ Du-mă la plecare</button>
+    <button id="navHomeStop" style="display:none">■ Oprește</button>
+  </div>
   <hr class="sep">
   <b>Traseu de întoarcere (teren proaspăt)</b>
   <p class="small">Te duce înapoi la start pe o linie paralelă, alături de traseul dus, ca să scanezi pământ nescanat.</p>
@@ -78,8 +86,11 @@
     <div><span id="statDist">0 m</span><small>distanță</small></div>
     <div><span id="statTime">0</span><small>timp</small></div>
     <div><span id="statSess">0</span><small>scanări</small></div>
+    <div><span id="statSwings">0</span><small>balansuri</small></div>
+    <div><span id="statEnergy">0</span><small>kcal</small></div>
   </div>
   <div class="row"><button id="exGpx">⬇ Export GPX</button><button id="exCsv">⬇ Export CSV</button></div>
+  <div class="row"><button id="shareTrack">📤 Trimite traseul</button><label class="impbtn">📥 Importă traseu<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
   <div id="findList"></div>
 </section>
 

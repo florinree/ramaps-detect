@@ -50,7 +50,9 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .navinfo{text-align:center;margin:8px 0}
 .navinfo .big{display:block;font-size:26px;font-weight:800}
 
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.stats>div{padding:9px 5px}
+.stats span{font-size:17px}
 .stats>div{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
 .stats span{display:block;font-size:19px;font-weight:800}
 .stats small{color:var(--muted);font-size:11px}
@@ -113,3 +115,7 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 #blendBar.show{display:flex}
 #blendBar input[type=range]{flex:1;min-width:60px;accent-color:#c06bff}
 #blendBar .blbl{font-size:12px;color:var(--muted);white-space:nowrap}
+
+#blendBar .ovbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:4px 9px;font-size:15px;line-height:1;flex:0 0 auto}
+#blendBar .ovbtn.on{background:#c06bff;border-color:#9a3df0;color:#fff}
+.impbtn{flex:1;min-width:120px;text-align:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;cursor:pointer}

@@ -39,7 +39,7 @@ const SlippyMap = (() => {
       this.canvas = document.createElement("canvas");
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
-      this.tileCache = {}; this.ovCache = {}; this.overlay = null;
+      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.overlayOff = {e:0, s:0}; this.alignMode = false;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -134,14 +134,19 @@ const SlippyMap = (() => {
           img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
         }
         for (const key in this.ovCache){ if (!needO[key]) this.ovCache[key].style.left="-9999px"; }
+        const mppO = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
+        this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppO) + "px," + (this.overlayOff.s / mppO) + "px)";
       }
       this.tiles.style.transform = "translate(0,0)";
       this.emit("render");
       if (this._onDraw) this._onDraw(this.canvas.getContext("2d"));
     }
     onDraw(fn){ this._onDraw = fn; this.render(); }
-    setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; } this.render(); }
+    setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; this.overlayDiv.style.transform = ""; } this.render(); }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
+    moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
+    resetOverlayOffset(){ this.overlayOff = {e:0, s:0}; this.render(); }
+    setAlign(on){ this.alignMode = !!on; }
     setSource(name){ if (!SOURCES[name]) return; this.source = name; const mz = SOURCES[name].max || 19; if (this.z > mz) this.z = mz; this.render(); this.emit("move"); }
 
     _bindGestures(){
@@ -156,7 +161,7 @@ const SlippyMap = (() => {
           if (pinchStart && Math.abs(d - pinchStart) > 60){ const mid = pts.mid(); const r = el.getBoundingClientRect(); this.zoomTo(this.z + (d > pinchStart ? 1 : -1), mid.x - r.left, mid.y - r.top); pinchStart = d; }
           return;
         }
-        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; this.panBy(dx, dy); }
+        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; if (this.alignMode && this.overlay) this.moveOverlayBy(dx, dy); else this.panBy(dx, dy); }
       });
       const up = e => {
         if (!pts.has(e.pointerId)) return;

@@ -32,6 +32,7 @@ const App = {
   finds: [], sessions: [], navTarget: null, wakeLock: null,
   lastAlert: 0, alertedCells: new Set(),
   THRESH: 5,   // metri: cât de aproape de o zonă scanată = avertizare
+  start: null, homePath: null, homeIdx: 0, returningHome: false,
 };
 const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -80,6 +81,7 @@ function onPos(p){
   if (App.scanning) recordPoint(lat, lng, acc);
   else checkProximity(lat, lng);   // avertizează și fără scanare activă
   if (App.returning) updateReturnGuidance(lat, lng);
+  if (App.returningHome) updateHomeGuidance(lat, lng);
   if ($("#sosActions") && $("#sosActions").style.display !== "none" && $("#panelSos").classList.contains("show")) fillSosCoords();
   App.map.render(); updateCompass();
 }
@@ -115,11 +117,13 @@ async function toggleScan(){
     s.points.forEach(p => addToGrid(p.lat, p.lng));
     App.sessions.push(s); App.session = null;
     releaseWake();
-    setScanUI(false); toast("Scanare oprită · " + fmtLen(s.distance));
+    setScanUI(false); const sw = Math.round(s.distance * 2);
+    toast("Scanare oprită · " + fmtLen(s.distance) + " · ~" + sw + " balansuri");
   } else {
     if (!App.pos){ toast("Aștept semnal GPS…"); return; }
     App.session = {id: uid(), start: Date.now(), end: null, points: [], distance: 0};
     App.scanning = true; App.follow = true; requestWake();
+    App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){}
     setScanUI(true); beep(980, 120); toast("Scanare pornită");
   }
 }
@@ -304,6 +308,7 @@ function crossTrack(pos, path){
   return {dev: best, ahead: path[look], done: SlippyMap.distMeters(pos, path[path.length - 1]) < 4};
 }
 function startReturn(){
+  if (App.returningHome) stopHome();
   const src = App.scanning ? App.session.points : (App.sessions.length ? App.sessions[App.sessions.length - 1].points : null);
   if (!src || src.length < 2){ toast("Întâi fă o scanare (traseul dus)."); return; }
   const off = Math.min(5, +$("#offset").value);
@@ -327,6 +332,48 @@ function updateReturnGuidance(lat, lng){
   if (over && Date.now() - (App._retAlert || 0) > 3000){ App._retAlert = Date.now(); beep(500, 150); vibrate(120); }
   App.navTarget = ct.ahead ? {lat: ct.ahead.lat, lng: ct.ahead.lng, name: "întoarcere"} : null;
   if (ct.done){ toast("Ai ajuns la start. Traseu de întoarcere complet."); stopReturn(); }
+}
+
+// ---------- întoarcere la punctul de plecare (pe la obiecte) ----------
+function markStart(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){} toast("Punct de plecare marcat aici."); }
+function buildHomeRoute(){
+  if (!App.pos || !App.start) return null;
+  const F = localFrame(App.pos.lat, App.pos.lng);
+  const S = F.toXY(App.start.lat, App.start.lng);
+  const L2 = S.x * S.x + S.y * S.y || 1;
+  const wp = App.finds.map(f => { const q = F.toXY(f.lat, f.lng); const t = (q.x * S.x + q.y * S.y) / L2; const perp = Math.hypot(q.x - t * S.x, q.y - t * S.y); return {f, t, perp}; })
+    .filter(o => o.t > 0.04 && o.t < 0.96 && o.perp < 120).sort((a, b) => a.t - b.t);
+  const path = [{lat: App.pos.lat, lng: App.pos.lng}, ...wp.map(o => ({lat: o.f.lat, lng: o.f.lng})), {lat: App.start.lat, lng: App.start.lng}];
+  let dist = 0; for (let i = 1; i < path.length; i++) dist += SlippyMap.distMeters(path[i - 1], path[i]);
+  return {path, dist, finds: wp.length};
+}
+function startHome(){
+  if (!App.start){ toast("Marchează întâi plecarea (sau pornește o scanare)."); return; }
+  if (App.returning) stopReturn();
+  const r = buildHomeRoute(); if (!r){ toast("Aștept GPS…"); return; }
+  App.homePath = r.path; App.homeIdx = 1; App.returningHome = true; App.follow = false;
+  $("#navHome").style.display = "none"; $("#navHomeStop").style.display = "";
+  hide("#panelNav"); $("#returnBar").classList.add("show", "ok");
+  App.map.render();
+  toast("Spre plecare: ~" + fmtLen(r.dist) + (r.finds ? ", pe la " + r.finds + " obiecte." : "."));
+  updateHomeGuidance(App.pos.lat, App.pos.lng);
+}
+function stopHome(){ App.returningHome = false; App.homePath = null; App.navTarget = null; $("#navHome").style.display = ""; $("#navHomeStop").style.display = "none"; $("#returnBar").classList.remove("show", "ok", "off"); App.map.render(); }
+function updateHomeGuidance(lat, lng){
+  if (!App.homePath) return;
+  let d = SlippyMap.distMeters({lat, lng}, App.homePath[App.homeIdx]);
+  if (d < 8){
+    if (App.homeIdx < App.homePath.length - 1){ App.homeIdx++; beep(1000, 120); vibrate(80); }
+    else { toast("Ai ajuns la punctul de plecare."); stopHome(); return; }
+  }
+  const tgt = App.homePath[App.homeIdx];
+  App.navTarget = {lat: tgt.lat, lng: tgt.lng, name: (App.homeIdx === App.homePath.length - 1 ? "plecare" : "obiect")};
+  let rem = SlippyMap.distMeters({lat, lng}, App.homePath[App.homeIdx]);
+  for (let i = App.homeIdx; i < App.homePath.length - 1; i++) rem += SlippyMap.distMeters(App.homePath[i], App.homePath[i + 1]);
+  const direct = App.start ? SlippyMap.distMeters({lat, lng}, App.start) : 0;
+  const bar = $("#returnBar"); bar.classList.add("show", "ok"); bar.classList.remove("off");
+  bar.textContent = "🏁 Plecare ~" + fmtLen(direct) + " · traseu ~" + fmtLen(rem);
+  updateCompass();
 }
 
 // ---------- desen pe hartă ----------
@@ -358,6 +405,12 @@ function draw(g){
     drawTrack(g, App.returnPath, "rgba(210,80,255,.9)", 4);
     g.setLineDash([2, 6]); drawTrack(g, App.returnPath, "rgba(255,255,255,.5)", 1); g.setLineDash([]);
     if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.fillStyle = "#d250ff"; g.beginPath(); g.arc(p.x, p.y, 6, 0, 7); g.fill(); }
+  }
+  // traseul spre plecare (pe la obiecte)
+  if (App.homePath && App.homePath.length > 1){
+    drawTrack(g, App.homePath, "rgba(255,180,40,.95)", 4);
+    g.setLineDash([2, 6]); drawTrack(g, App.homePath, "rgba(255,255,255,.55)", 1); g.setLineDash([]);
+    App.homePath.forEach((pt, i) => { const sp = m.latLngToScreen(pt.lat, pt.lng); g.fillStyle = (i === App.homePath.length - 1) ? "#2ee07f" : "#ffb428"; g.beginPath(); g.arc(sp.x, sp.y, 5, 0, 7); g.fill(); });
   }
   // găsiri
   App.finds.forEach(f => {
@@ -397,6 +450,8 @@ function openJournal(){
   $("#statDist").textContent = fmtLen(totDist);
   $("#statTime").textContent = fmtDur(totTime);
   $("#statSess").textContent = App.sessions.length;
+  $("#statSwings").textContent = "~" + Math.round(totDist * 2);
+  $("#statEnergy").textContent = "~" + Math.round(4.5 * 80 * (totTime / 3600000));
   const list = $("#findList"); list.innerHTML = "";
   [...App.finds].sort((a, b) => b.t - a.t).forEach(f => {
     const el = document.createElement("div"); el.className = "findItem";
@@ -413,14 +468,46 @@ function openJournal(){
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-function exportGPX(){
-  let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Detector Maps">\n`;
+function buildGPX(){
+  let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Remaps">\n`;
   App.finds.forEach(f => { g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time></wpt>\n`; });
-  App.sessions.forEach((s, i) => { g += `  <trk><name>Scanare ${i + 1}</name><trkseg>\n`;
+  App.sessions.forEach((s, i) => { g += `  <trk><name>Traseu ${i + 1}</name><trkseg>\n`;
     s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
     g += `  </trkseg></trk>\n`; });
-  g += `</gpx>`;
-  download("detector.gpx", g, "application/gpx+xml");
+  g += `</gpx>`; return g;
+}
+function exportGPX(){ download("remaps.gpx", buildGPX(), "application/gpx+xml"); }
+async function shareTrack(){
+  const gpx = buildGPX();
+  if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
+  try{
+    const file = new File([gpx], "traseu-remaps.gpx", {type: "application/gpx+xml"});
+    if (navigator.canShare && navigator.canShare({files: [file]})){
+      await navigator.share({files: [file], title: "Traseu Remaps", text: "Traseu Remaps — deschide-l în aplicație și importă-l."});
+      return;
+    }
+  }catch(e){ if (String(e).includes("AbortError")) return; }
+  download("traseu-remaps.gpx", gpx, "application/gpx+xml");
+  toast("Traseu salvat ca fișier. Trimite-l pe WhatsApp/mail.");
+}
+async function importTrack(e){
+  const f = e.target.files[0]; if (!f) return;
+  try{
+    const text = await f.text();
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    const pts = [...doc.getElementsByTagName("trkpt")].map(n => { const tm = n.getElementsByTagName("time")[0]; return {lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: (tm && Date.parse(tm.textContent)) || Date.now()}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
+    const wpts = [...doc.getElementsByTagName("wpt")].map(n => { const nm = n.getElementsByTagName("name")[0]; return {id: uid(), lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: Date.now(), note: (nm ? nm.textContent : "primit") + " (primit)", photo: null, imported: true}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
+    if (!pts.length && !wpts.length){ toast("Fișierul nu conține traseu."); e.target.value = ""; return; }
+    let dist = 0; for (let i = 1; i < pts.length; i++) dist += SlippyMap.distMeters(pts[i - 1], pts[i]);
+    if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
+    for (const w of wpts){ await DB.put("finds", w); App.finds.push(w); }
+    App.map.render();
+    if (pts.length) App.map.setView(pts[0].lat, pts[0].lng, 16);
+    else if (wpts.length) App.map.setView(wpts[0].lat, wpts[0].lng, 16);
+    hide("#panelJournal");
+    toast("Traseu importat: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : ""));
+  }catch(err){ toast("Nu pot citi fișierul (format necunoscut)."); }
+  e.target.value = "";
 }
 function exportCSV(){
   let c = "data,lat,lng,precizie_m,nota\n";
@@ -550,13 +637,17 @@ function setBlend(v){
   if(bl) bl.textContent=pct; if(ov) ov.textContent=pct;
 }
 function syncBlend(){ const h=document.getElementById("histOp"); setBlend(h?+h.value:0.6); }
-function overlayBarVis(on){ const el=document.getElementById("blendBar"); if(el) el.classList.toggle("show", !!on); }
+function overlayBarVis(on){
+  const el=document.getElementById("blendBar"); if(el) el.classList.toggle("show", !!on);
+  if(!on){ if(App.map) App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
+}
 
 // ---------- pornire ----------
 async function main(){
   await DB.open();
   App.sessions = (await DB.all("sessions")).filter(s => s.end);
   App.finds = await DB.all("finds");
+  try{ App.start = JSON.parse(localStorage.getItem("rm_start") || "null"); }catch(e){}
   App.sessions.forEach(s => s.points.forEach(p => addToGrid(p.lat, p.lng)));
   App.map = SlippyMap.create($("#map"));
   App.map.onDraw(draw);
@@ -603,14 +694,18 @@ async function main(){
   $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
   $("#histOp").oninput = e => setBlend(+e.target.value);
   $("#blend").oninput = e => setBlend(+e.target.value);
+  $("#ovMove").onclick = () => { const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi." : "Poziția hărții vechi blocată."); };
+  $("#ovReset").onclick = () => { App.map.resetOverlayOffset(); toast("Poziția hărții vechi resetată."); };
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
+  $("#navStart").onclick = markStart; $("#navHome").onclick = startHome; $("#navHomeStop").onclick = stopHome;
   $("#findGoogle").onclick = () => googleSearch($("#findNote").value);
   $("#btnCenter").onclick = () => { if (App.pos){ App.follow = true; App.map.setView(App.pos.lat, App.pos.lng); } };
   document.querySelectorAll(".panel .close").forEach(b => b.onclick = () => hide("#" + b.closest(".panel").id));
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
   $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
+  $("#shareTrack").onclick = shareTrack; $("#impTrack").onchange = importTrack;
   $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
   $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
 
@@ -622,5 +717,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs};
+window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack};
 window.__prem = Prem;
