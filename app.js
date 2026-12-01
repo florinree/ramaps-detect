@@ -823,8 +823,6 @@ const COUNTRY_MAPS = {
     { name: "Planuri Tragere 1:20k", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
     { name: "Austriacă 1:200k", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
     { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" },
-    { name: "Papasoglu 1871 (Țara Rom.)", url: _EH + "papasoglu_1871" + _EHZ, src: "eHarta" },
-    { name: "Charta telegrafo-poștală (sec. XIX)", url: _EH + "misc_charta_telegrafo_postala" + _EHZ, src: "eHarta" },
     { name: "Karte von Siebenbürgen (Transilv.)", url: _EH + "misc_karte_von_siebenburgen" + _EHZ, src: "eHarta" }
   ],
   // țări vecine: hărțile eHarta se întind peste graniță (acoperire doar lângă granița cu România)
@@ -834,13 +832,11 @@ const COUNTRY_MAPS = {
   RS: [ _AUSb, _SOVb ],
   UA: [ _AUSb, _SOVb ]
 };
-// hartă sovietică gratuită care acoperă toată Europa (nakarte, server terț, TMS) — se adaugă la orice țară
 // LA LANSAREA CU PLATĂ: aici adăugăm hărțile detaliate Arcanum (cu licență plătită).
-const EU_WIDE = [ { name: "Sovietică 1:500k (toată Europa)", url: "https://tiles.nakarte.me/topo500/{z}/{x}/{-y}", src: "nakarte · server terț" } ];
+// (Nakarte sovietică 1:500k a fost scoasă: acoperea doar zone ex-URSS, nu Europa/România.)
 // hărți private, vizibile DOAR pentru contul florinree (eHarta, gratuite)
 const OWNER_PRESETS = [
   { name: "Sovietică 1:100k", url: _EH + "mozaic_soviet100k" + _EHZ, src: "eHarta" },
-  { name: "Sovietică 1:100k (Marea Neagră / SE)", url: _EH + "mozaic_soviet_100k_marea_neagra" + _EHZ, src: "eHarta" },
   { name: "Sovietică 1:200k", url: _EH + "mozaic_soviet_200k" + _EHZ, src: "eHarta" }
 ];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
@@ -906,7 +902,7 @@ async function main(){
     const c = ($("#layerCountry") && $("#layerCountry").value) || userCountry();
     seg.querySelectorAll("[data-cmap]").forEach(x => x.remove());
     const nohit = $("#histNoMaps"); if (nohit) nohit.remove();
-    const maps = (COUNTRY_MAPS[c] || []).concat(EU_WIDE);
+    const maps = COUNTRY_MAPS[c] || [];
     maps.forEach((m, i) => {
       const b = document.createElement("button"); b.textContent = m.name; b.dataset.cmap = i;
       b.onclick = () => { if (!requirePlan("maps_hist")) return; $("#histUrl").value = m.url; applyHist(m.url, m.name + " · " + (m.src || "date deschise")); seg.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); };
