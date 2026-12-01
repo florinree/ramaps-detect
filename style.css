@@ -105,3 +105,11 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
   border-radius:14px;padding:16px;text-decoration:none;margin-bottom:10px;box-shadow:0 2px 10px rgba(255,90,77,.4)}
 .soscall:active{transform:scale(.98)}
 .sosshare{flex:1;min-width:120px;background:#2e8b57;border-color:#2e8b57;color:#fff;font-weight:600}
+
+/* bara de suprapunere (sus) */
+#blendBar{position:fixed;top:calc(env(safe-area-inset-top) + 56px);left:76px;right:14px;
+  display:none;align-items:center;gap:8px;background:rgba(20,24,30,.92);border:1px solid var(--line);
+  border-radius:22px;padding:7px 14px;z-index:16;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+#blendBar.show{display:flex}
+#blendBar input[type=range]{flex:1;min-width:60px;accent-color:#c06bff}
+#blendBar .blbl{font-size:12px;color:var(--muted);white-space:nowrap}

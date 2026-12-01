@@ -527,7 +527,7 @@ function premRender(){
   note.textContent = expired ? "Pentru reactivare va fi nevoie de o licență (se stabilește la lansare)." : "";
 }
 function premSelect(id){
-  if (!id){ Prem.active = null; App.map.setOverlay(null); premRender(); return; }
+  if (!id){ Prem.active = null; App.map.setOverlay(null); overlayBarVis(false); premRender(); return; }
   if (premLeftMs() <= 0){ toast("Perioada premium a expirat."); return; }
   Prem.active = id;
   // un singur strat suprapus: oprește harta istorică
@@ -535,10 +535,22 @@ function premSelect(id){
   $("#histNote") && ($("#histNote").textContent = "");
   const base = premBase(), tok = Prem.token;
   App.map.setOverlay((x, y, z) => `${base}/t/${id}/${z}/${x}/${y}.png?k=${encodeURIComponent(tok)}`);
-  App.map.setOverlayOpacity(+$("#histOp").value);
+  overlayBarVis(true); syncBlend();
   premRender(); hide("#panelLayers");
   toast("Hartă premium activată: " + ((Prem.maps.find(m => m.id === id) || {}).name || id));
 }
+
+// ---------- bara de suprapunere (transparenta sus) ----------
+function setBlend(v){
+  App.map.setOverlayOpacity(v);
+  const b=document.getElementById("blend"), h=document.getElementById("histOp");
+  if(b) b.value=v; if(h) h.value=v;
+  const pct=Math.round(v*100)+"%";
+  const bl=document.getElementById("blV"), ov=document.getElementById("opV");
+  if(bl) bl.textContent=pct; if(ov) ov.textContent=pct;
+}
+function syncBlend(){ const h=document.getElementById("histOp"); setBlend(h?+h.value:0.6); }
+function overlayBarVis(on){ const el=document.getElementById("blendBar"); if(el) el.classList.toggle("show", !!on); }
 
 // ---------- pornire ----------
 async function main(){
@@ -569,23 +581,28 @@ async function main(){
     App.map.setSource(b.dataset.base);
   });
   // hartă istorică (presets / custom)
+  const EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
+  const EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
   const HIST = {
-    hab2: {name: "Habsburg – Al II-lea Ridicare Militară (1806–1869)", url: "https://maps.arcanum.com/en/map/secondsurvey-romania/{z}/{x}/{y}.png"},
-    hab3: {name: "Habsburg – Al III-lea Ridicare Militară (1869–1887)", url: "https://maps.arcanum.com/en/map/thirdsurvey25000/{z}/{x}/{y}.png"},
+    pdt: {name: "Planuri Directoare de Tragere 1:20.000 (1916–1959)", url: EH + "mozaic_planuri_tragere_20k" + EHZ},
+    aus: {name: "Hartă austriacă 1:200.000", url: EH + "mozaic_austrian_200k" + EHZ},
+    sov: {name: "Hartă sovietică 1:50.000", url: EH + "mozaic_soviet_50k" + EHZ},
   };
   function setHist(key, custom){
     document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === (key || "")));
     Prem.active = null; premRender();   // strat suprapus unic: oprește premium dacă era activ
-    if (!key && !custom){ App.map.setOverlay(null); $("#histNote").textContent = ""; return; }
+    if (!key && !custom){ App.map.setOverlay(null); $("#histNote").textContent = ""; overlayBarVis(false); return; }
     const url = custom || (HIST[key] && HIST[key].url);
-    if (!url){ App.map.setOverlay(null); return; }
+    if (!url){ App.map.setOverlay(null); overlayBarVis(false); return; }
     App.map.setOverlay(SlippyMap.tmpl(url));
+    overlayBarVis(true); syncBlend();
     $("#histNote").textContent = custom ? "Strat propriu aplicat." :
-      HIST[key].name + " · Sursă Arcanum/mapire — verifică dreptul de folosire înainte de a vinde aplicația.";
+      HIST[key].name + " · Sursă: eHarta (geo-spatial.org), date deschise.";
   }
   document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
   $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
-  $("#histOp").oninput = e => { App.map.setOverlayOpacity(+e.target.value); $("#opV").textContent = Math.round(e.target.value * 100) + "%"; };
+  $("#histOp").oninput = e => setBlend(+e.target.value);
+  $("#blend").oninput = e => setBlend(+e.target.value);
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
   $("#findGoogle").onclick = () => googleSearch($("#findNote").value);
