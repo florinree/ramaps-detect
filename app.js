@@ -81,7 +81,7 @@ function onPos(p){
   if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
   if (App.follow) App.map.setView(lat, lng);
   if (App.scanning) recordPoint(lat, lng, acc);
-  else checkProximity(lat, lng);   // avertizează și fără scanare activă
+  // (fără avertizare „zonă deja scanată" când NU ești în mod detecție)
   if (App.returning) updateReturnGuidance(lat, lng);
   if (App.returningHome) updateHomeGuidance(lat, lng);
   if ($("#sosActions") && $("#sosActions").style.display !== "none" && $("#panelSos").classList.contains("show")) fillSosCoords();
