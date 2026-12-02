@@ -77,6 +77,7 @@ function onPos(p){
   if (App.heading == null && p.coords.heading != null && !isNaN(p.coords.heading)) App.heading = p.coords.heading;
   status(`GPS ±${Math.round(acc)} m`);
   updateSun();
+  if (App.scanning && Net.token && Date.now() - (App._lastLoc || 0) > 25000){ App._lastLoc = Date.now(); pushLoc(true); }
   if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
   if (App.follow) App.map.setView(lat, lng);
   if (App.scanning) recordPoint(lat, lng, acc);
@@ -139,6 +140,7 @@ function buyPlan(tier){ const url = CHECKOUT[tier]; if (url){ location.href = ur
 async function toggleScan(){
   if (App.scanning){
     App.scanning = false; const s = App.session; s.end = Date.now();
+    if (Net.token) pushLoc(false);
     if (can("save_tracks")){
       await DB.put("sessions", s);
       // adaugă punctele în grila de zone scanate (pentru viitor)
@@ -513,6 +515,20 @@ async function downloadArea(){
   toast("✓ Zonă salvată offline ("+list.length+" dale). Merge fără semnal aici.");
 }
 
+function drawFriends(g){
+  if (!App.friendLocs || !App.friendLocs.length) return;
+  const m = App.map;
+  for (const f of App.friendLocs){
+    const p = m.latLngToScreen(f.lat, f.lng);
+    if (p.x < -40 || p.x > m.w + 40 || p.y < -40 || p.y > m.h + 40) continue;
+    g.save();
+    g.fillStyle = "#ff8a3c"; g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 7, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "bold 12px system-ui"; g.textAlign = "center"; g.textBaseline = "bottom";
+    g.fillText("🧑 " + f.user, p.x, p.y - 9);
+    g.restore();
+  }
+}
 function draw(g){
   const m = App.map, w = m.w, h = m.h;
   g.clearRect(0, 0, w, h);
@@ -567,6 +583,7 @@ function draw(g){
   });
   // ținta de navigare
   if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.strokeStyle = "#ff4d6d"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 10, 12, 0, 7); g.stroke(); }
+  drawFriends(g);
   // poziția curentă
   if (App.pos){
     const p = m.latLngToScreen(App.pos.lat, App.pos.lng);
@@ -887,9 +904,11 @@ function openFriend(name){
   if ($("#sendTitle")) $("#sendTitle").textContent = "Trimite lui " + name;
   $("#sendNote").textContent = "Ce vrei să-i trimiți?";
   $("#sendWho").innerHTML =
-    `<button class="primary" style="margin-top:6px" data-act="track">🧭 Traseul (toată deplasarea + obiecte)</button>`
+    `<button class="primary" style="margin-top:6px" data-act="msg">💬 Trimite mesaj</button>`
+  + `<button class="primary" style="margin-top:6px" data-act="track">🧭 Traseul (toată deplasarea + obiecte)</button>`
   + `<button style="margin-top:6px" data-act="photo">📷 Un obiect / poză salvată</button>`
   + `<button style="margin-top:6px" data-act="file">📤 Trimite ca fișier (alte aplicații)</button>`;
+  $("#sendWho").querySelector('[data-act="msg"]').onclick = () => sendMessageTo(name);
   $("#sendWho").querySelector('[data-act="track"]').onclick = () => sendTrackTo(name);
   $("#sendWho").querySelector('[data-act="photo"]').onclick = () => pickFindFor(name);
   $("#sendWho").querySelector('[data-act="file"]').onclick = () => { hide("#panelSend"); shareTrack(); };
@@ -918,9 +937,25 @@ async function doSendTrack(to){
     hide("#panelSend"); toast("Traseu trimis către " + to + "."); _sendTrack = null;
   }catch(e){ toast(e.message); }
 }
+function sendMessageTo(to){
+  const txt = prompt("Scrie mesajul pentru " + to + ":");
+  if (!txt || !txt.trim()) return;
+  api("/send", "POST", { to: to, note: txt.trim() })
+    .then(() => { hide("#panelSend"); toast("Mesaj trimis către " + to + "."); })
+    .catch(e => toast(e.message));
+}
+// ---------- prieteni live pe hartă (doar prieteni, doar în mod detecție) ----------
+function pushLoc(detecting){
+  if (!Net.token || !App.pos) return;
+  api("/loc", "POST", { lat: App.pos.lat, lng: App.pos.lng, detecting: detecting ? 1 : 0 }).catch(() => {});
+}
+async function pollFriendLocs(){
+  if (!Net.token){ App.friendLocs = []; return; }
+  try{ const j = await api("/friends/loc"); App.friendLocs = j.friends || []; if (App.map) App.map.render(); }catch(e){}
+}
 
 // ===== Țări + hărți pe țară (aplicație europeană) =====
-const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["BG","Bulgaria"],["HU","Ungaria"],["RS","Serbia"],["UA","Ucraina"],["AT","Austria"],["DE","Germania"],["FR","Franța"],["IT","Italia"],["ES","Spania"],["PT","Portugalia"],["PL","Polonia"],["CZ","Cehia"],["SK","Slovacia"],["HR","Croația"],["SI","Slovenia"],["GR","Grecia"],["GB","Marea Britanie"],["IE","Irlanda"],["NL","Olanda"],["BE","Belgia"],["CH","Elveția"],["TR","Turcia"],["SE","Suedia"],["NO","Norvegia"],["FI","Finlanda"],["DK","Danemarca"]];
+const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["UA","Ucraina"],["BG","Bulgaria"],["HU","Ungaria"],["AT","Austria"],["SI","Slovenia"],["HR","Croația"],["IT","Italia"],["ES","Spania"],["FR","Franța"]];
 const _EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
 const _EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
 // 1-2 hărți istorice gratuite per țară (se completează pe măsură ce confirmăm surse)
@@ -986,6 +1021,8 @@ async function main(){
   $("#btnLogin").onclick = netLogin; $("#btnReg").onclick = netRegister; $("#btnLogout").onclick = netLogout; $("#btnAddFr").onclick = addFriend;
   if (Net.token) netRender();
   setInterval(pollInbox, 60000);
+  setInterval(pollFriendLocs, 30000);
+  if (Net.token) pollFriendLocs();
   // deschide un fișier .gpx direct cu aplicația (dacă e instalată)
   if ("launchQueue" in window && window.launchQueue){
     try{ window.launchQueue.setConsumer(async (pr) => { if (pr && pr.files && pr.files.length){ try{ const file = await pr.files[0].getFile(); importTrackText(await file.text()); }catch(e){} } }); }catch(e){}
@@ -1081,5 +1118,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack, getSunset, coverageStats, downloadArea, updateSun, loadWeather, drawCoverage};
+window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack, getSunset, coverageStats, downloadArea, updateSun, loadWeather, drawCoverage, sendMessageTo, pushLoc, pollFriendLocs, drawFriends};
 window.__prem = Prem;
