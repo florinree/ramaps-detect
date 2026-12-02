@@ -883,9 +883,11 @@ async function main(){
     try{ window.launchQueue.setConsumer(async (pr) => { if (pr && pr.files && pr.files.length){ try{ const file = await pr.files[0].getFile(); importTrackText(await file.text()); }catch(e){} } }); }catch(e){}
   }
   // bază
+  const SAT_LABELS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
   document.querySelectorAll("#panelLayers [data-base]").forEach(b => b.onclick = () => {
     document.querySelectorAll("#panelLayers [data-base]").forEach(x => x.classList.remove("on")); b.classList.add("on");
     App.map.setSource(b.dataset.base);
+    App.map.setLabels(b.dataset.base === "sat" ? SlippyMap.tmpl(SAT_LABELS) : null);
   });
   // hartă istorică (presets / custom)
   // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie

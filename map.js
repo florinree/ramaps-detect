@@ -33,6 +33,9 @@ const SlippyMap = (() => {
       this.tiles = document.createElement("div");
       this.tiles.style.cssText = "position:absolute;left:0;top:0;will-change:transform";
       el.appendChild(this.tiles);
+      this.labelsDiv = document.createElement("div");
+      this.labelsDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
+      el.appendChild(this.labelsDiv);
       this.overlayDiv = document.createElement("div");
       this.overlayDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.6";
       el.appendChild(this.overlayDiv);
@@ -40,6 +43,7 @@ const SlippyMap = (() => {
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
       this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.overlayOff = {e:0, s:0}; this.alignMode = false;
+      this.labelsCache = {}; this.labels = null;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -137,11 +141,25 @@ const SlippyMap = (() => {
         const mppO = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
         this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppO) + "px," + (this.overlayOff.s / mppO) + "px)";
       }
+      // etichete (nume localități) peste satelit
+      if (this.labels){
+        const needL = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needL[key] = true;
+          let img = this.labelsCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.labels(wx,ty,z); this.labelsCache[key]=img; this.labelsDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.labelsCache){ if (!needL[key]) this.labelsCache[key].style.left="-9999px"; }
+      }
       this.tiles.style.transform = "translate(0,0)";
       this.emit("render");
       if (this._onDraw) this._onDraw(this.canvas.getContext("2d"));
     }
     onDraw(fn){ this._onDraw = fn; this.render(); }
+    setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
     setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; this.overlayDiv.style.transform = ""; } this.render(); }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
     moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
