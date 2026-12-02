@@ -157,3 +157,9 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .msgrow .mi{flex:1;min-width:0}
 .msgrow .ma button{padding:8px 10px}
 .findItem .fa .snd{color:var(--a)}
+
+.sun{font-size:12px;color:#ffd27a;white-space:nowrap;margin-left:8px;font-weight:600}
+.sun.warn{color:#ff8a3c}
+.sun.night{color:#8891a0}
+.fieldline{margin-top:4px}
+#covNote{margin-top:8px}

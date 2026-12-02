@@ -159,6 +159,15 @@ const SlippyMap = (() => {
       if (this._onDraw) this._onDraw(this.canvas.getContext("2d"));
     }
     onDraw(fn){ this._onDraw = fn; this.render(); }
+    boundsTiles(z){
+      const c = project(this.center.lat, this.center.lng, z);
+      const originX = c.x - this.w/2, originY = c.y - this.h/2, n = Math.pow(2, z);
+      const minTx = Math.floor(originX/TILE), minTy = Math.floor(originY/TILE);
+      const maxTx = Math.floor((originX+this.w)/TILE), maxTy = Math.floor((originY+this.h)/TILE);
+      const out = [];
+      for (let tx=minTx; tx<=maxTx; tx++) for (let ty=minTy; ty<=maxTy; ty++){ const wx=((tx%n)+n)%n; if (ty<0||ty>=n) continue; out.push({x:wx,y:ty,z:z}); }
+      return out;
+    }
     setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
     setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; this.overlayDiv.style.transform = ""; } this.render(); }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }

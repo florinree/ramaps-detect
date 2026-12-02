@@ -76,6 +76,7 @@ function onPos(p){
   App.pos = {lat, lng, acc, t: Date.now()};
   if (App.heading == null && p.coords.heading != null && !isNaN(p.coords.heading)) App.heading = p.coords.heading;
   status(`GPS ±${Math.round(acc)} m`);
+  updateSun();
   if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
   if (App.follow) App.map.setView(lat, lng);
   if (App.scanning) recordPoint(lat, lng, acc);
@@ -410,9 +411,112 @@ function updateHomeGuidance(lat, lng){
 }
 
 // ---------- desen pe hartă ----------
+// ---------- lumina zilei (apus, calcul local, fără internet) ----------
+function getSunset(date, lat, lng){
+  const rad=Math.PI/180, dayMs=86400000, J1970=2440588, J2000=2451545, J0=0.0009;
+  const lw=rad*-lng, phi=rad*lat;
+  const toJulian=d=>d.valueOf()/dayMs-0.5+J1970;
+  const fromJulian=j=>new Date((j+0.5-J1970)*dayMs);
+  const dd=toJulian(date)-J2000;
+  const n=Math.round(dd-J0-lw/(2*Math.PI));
+  const ds=J0+lw/(2*Math.PI)+n;
+  const M=rad*(357.5291+0.98560028*ds);
+  const C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M));
+  const L=M+C+rad*102.9372+Math.PI;
+  const dec=Math.asin(Math.sin(L)*Math.sin(rad*23.4397));
+  const h=-0.833*rad;
+  const cosw=(Math.sin(h)-Math.sin(phi)*Math.sin(dec))/(Math.cos(phi)*Math.cos(dec));
+  if(cosw<-1||cosw>1) return null;
+  const w=Math.acos(cosw);
+  const Jset=J2000+(J0+(w+lw)/(2*Math.PI)+n)+0.0053*Math.sin(M)-0.0069*Math.sin(2*L);
+  return fromJulian(Jset);
+}
+function updateSun(){
+  const el=document.getElementById("sun"); if(!el) return;
+  if(!App.pos){ el.style.display="none"; return; }
+  const set=getSunset(new Date(), App.pos.lat, App.pos.lng);
+  if(!set){ el.style.display="none"; return; }
+  el.style.display="";
+  const ms=set.getTime()-Date.now();
+  if(ms<=0){ el.textContent="🌙"; el.className="sun night"; return; }
+  const h=Math.floor(ms/3600000), mi=Math.floor((ms%3600000)/60000);
+  el.textContent="☀ "+(h?h+"h":"")+mi+"m";
+  el.className="sun"+(ms<45*60000?" warn":"");
+}
+function sunsetText(){
+  if(!App.pos) return "";
+  const set=getSunset(new Date(), App.pos.lat, App.pos.lng); if(!set) return "";
+  const ms=set.getTime()-Date.now();
+  const hh=String(set.getHours()).padStart(2,"0"), mm=String(set.getMinutes()).padStart(2,"0");
+  if(ms<=0) return "🌙 Soarele a apus.";
+  const h=Math.floor(ms/3600000), m=Math.floor((ms%3600000)/60000);
+  return "🌅 Apus la "+hh+":"+mm+" · mai e lumină "+(h?h+"h ":"")+m+"m";
+}
+// ---------- vremea (Open-Meteo, gratuit) ----------
+async function loadWeather(){
+  const el=document.getElementById("weatherLine"); if(!el) return;
+  if(!App.pos){ el.textContent="🌦 (poziție necunoscută)"; return; }
+  el.textContent="🌦 Vremea…";
+  try{
+    const u="https://api.open-meteo.com/v1/forecast?latitude="+App.pos.lat+"&longitude="+App.pos.lng+"&current=temperature_2m,wind_speed_10m&hourly=precipitation_probability&forecast_hours=4&timezone=auto";
+    const r=await fetch(u); const j=await r.json();
+    const t=Math.round(j.current.temperature_2m), wnd=Math.round(j.current.wind_speed_10m);
+    const arr=(j.hourly&&j.hourly.precipitation_probability)||[]; const pp=arr.length?Math.max.apply(null,arr.slice(0,4)):0;
+    el.textContent="🌡 "+t+"°C · 💨 "+wnd+" km/h · 🌧 ploaie "+pp+"% în orele următoare";
+  }catch(e){ el.textContent="🌦 (vremea indisponibilă — ai nevoie de semnal)"; }
+}
+// ---------- acoperire teren (fog of war) ----------
+function coverageStats(){
+  const n=App.grid.size; const side=111320/11000; const area=n*side*side;
+  let minLa=1/0,maxLa=-1/0,minLo=1/0,maxLo=-1/0;
+  for(const key of App.grid.keys()){ const a=key.split(":"); const la=+a[0],lo=+a[1]; if(la<minLa)minLa=la; if(la>maxLa)maxLa=la; if(lo<minLo)minLo=lo; if(lo>maxLo)maxLo=lo; }
+  const bbox=n?(maxLa-minLa+1)*(maxLo-minLo+1):0;
+  const pct=bbox?Math.round(n/bbox*100):0;
+  return {cells:n, area:area, pct:pct};
+}
+function fmtArea(m2){ return m2>=10000 ? (m2/10000).toFixed(2)+" ha" : Math.round(m2)+" m²"; }
+function drawCoverage(g){
+  const m=App.map; if(!App.grid.size) return;
+  const side=111320/11000; const mpp=metersPerPixel(m.center.lat,m.z); const px=side/mpp;
+  g.save(); g.fillStyle="rgba(60,200,120,.28)";
+  for(const key of App.grid.keys()){
+    const a=key.split(":"); const latIdx=+a[0], lngIdx=+a[1];
+    const lat=latIdx/11000; const lng=lngIdx/(11000*Math.cos(lat*Math.PI/180));
+    const q=m.latLngToScreen(lat,lng);
+    if(q.x<-px||q.x>m.w+px||q.y<-px||q.y>m.h+px) continue;
+    const sp=Math.max(2,px); g.fillRect(q.x-sp/2, q.y-sp/2, sp, sp);
+  }
+  g.restore();
+}
+// ---------- offline: descarcă dalele zonei curente ----------
+async function downloadArea(){
+  if(!App.map) return;
+  const zNow=App.map.z; const zooms=[]; for(let z=zNow; z<=Math.min(19,zNow+2); z++) zooms.push(z);
+  const urls=new Set();
+  for(const z of zooms){ const tiles=App.map.boundsTiles(z);
+    for(const t of tiles){
+      try{ urls.add(SlippyMap.SOURCES[App.map.source].url(t.x,t.y,t.z)); }catch(e){}
+      if(App.map.labels) urls.add(App.map.labels(t.x,t.y,t.z));
+      if(App.map.overlay) urls.add(App.map.overlay(t.x,t.y,t.z));
+    }
+  }
+  const list=[...urls];
+  if(!list.length){ toast("Nimic de descărcat aici."); return; }
+  if(list.length>1600){ toast("Zonă prea mare ("+list.length+" dale). Mărește harta (zoom in) și reîncearcă."); return; }
+  toast("Descarc "+list.length+" dale pentru offline…");
+  const BATCH=8;
+  for(let i=0;i<list.length;i+=BATCH){
+    await Promise.all(list.slice(i,i+BATCH).map(u=>fetch(u,{mode:"no-cors"}).then(()=>{}).catch(()=>{})));
+    status("Offline "+Math.min(list.length,i+BATCH)+"/"+list.length);
+  }
+  if(App.pos) status("GPS ±"+Math.round(App.pos.acc)+" m");
+  toast("✓ Zonă salvată offline ("+list.length+" dale). Merge fără semnal aici.");
+}
+
 function draw(g){
   const m = App.map, w = m.w, h = m.h;
   g.clearRect(0, 0, w, h);
+  if (App.showCoverage) drawCoverage(g);
   // predicție: pată de căldură pe densitatea găsirilor
   if (App.showHeat && App.finds.length){
     g.save(); g.globalCompositeOperation = "lighter";
@@ -494,6 +598,10 @@ function openJournal(){
   $("#statSess").textContent = App.sessions.length;
   $("#statSwings").textContent = "~" + Math.round(totDist * 2);
   $("#statEnergy").textContent = "~" + Math.round(4.5 * 80 * (totTime / 3600000));
+  const _cov = coverageStats(); if ($("#statCover")) $("#statCover").textContent = fmtArea(_cov.area);
+  if (document.getElementById("covNote")) document.getElementById("covNote").textContent = _cov.cells ? ("Acoperire: ~" + _cov.pct + "% din zona ta de lucru. Afișează-o pe hartă din Straturi (🟩).") : "";
+  if (document.getElementById("sunsetLine")) document.getElementById("sunsetLine").textContent = sunsetText();
+  loadWeather();
   const list = $("#findList"); list.innerHTML = "";
   [...App.finds].sort((a, b) => b.t - a.t).forEach(f => {
     const el = document.createElement("div"); el.className = "findItem";
@@ -889,6 +997,9 @@ async function main(){
     App.map.setSource(b.dataset.base);
     App.map.setLabels(b.dataset.base === "sat" ? SlippyMap.tmpl(SAT_LABELS) : null);
   });
+  if ($("#btnCover")) $("#btnCover").onclick = () => { App.showCoverage = !App.showCoverage; $("#btnCover").classList.toggle("on", App.showCoverage); App.map.render(); toast(App.showCoverage ? "Acoperirea scanată: pornită" : "Acoperirea scanată: oprită"); };
+  if ($("#btnOffline")) $("#btnOffline").onclick = downloadArea;
+  updateSun(); setInterval(updateSun, 60000);
   // hartă istorică (presets / custom)
   // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie
   function applyHist(url, label){
@@ -970,5 +1081,5 @@ async function main(){
 main();
 
 // pentru teste automate
-window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack};
+window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack, getSunset, coverageStats, downloadArea, updateSun, loadWeather, drawCoverage};
 window.__prem = Prem;
