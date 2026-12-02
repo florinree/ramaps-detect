@@ -860,16 +860,44 @@ async function addFriend(){
 async function loadInbox(markSeen){
   try{
     const inb = await api("/inbox"); Net.inbox = inb.items || [];
-    const base = MSG_API.replace(/\/$/, "");
-    $("#inboxList").innerHTML = Net.inbox.length ? Net.inbox.map(m => `<div class="msgrow ${m.seen ? "" : "unseen"}">
-      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">${m.track ? "🧭" : "🔎"}</div>`}
-      <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.track ? "ți-a trimis un traseu" : (m.note || ""))}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
-      <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}${m.track ? `<button data-track="${m.id}">⤓ traseu</button>` : ""}</div></div>`).join("") : "<div class='small'>(niciun mesaj primit)</div>";
-    $("#inboxList").querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); });
-    $("#inboxList").querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { if (!requirePlan("receive_tracks")) return; try{ b.disabled = true; const j = await api("/track/" + b.dataset.track); await importTrackText(j.gpx); hide("#panelNet"); }catch(e){ toast(e.message); } b.disabled = false; });
+    renderMsgList("#inboxList", Net.inbox, true);
     updateBadge(inb.unseen || 0);
     if (markSeen && inb.unseen){ for (const m of Net.inbox.filter(x => !x.seen)) api("/seen", "POST", { id: m.id }).catch(() => {}); }
   }catch(e){}
+}
+function renderMsgList(sel, items, actions){
+  const el = $(sel); if (!el) return;
+  const base = MSG_API.replace(/\/$/, "");
+  el.innerHTML = items.length ? items.map(m => `<div class="msgrow ${m.seen ? "" : "unseen"}" data-mid="${esc(m.id)}">
+      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">${m.track ? "🧭" : "🔎"}</div>`}
+      <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.track ? "ți-a trimis un traseu" : (m.note || ""))}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
+      <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}${m.track ? `<button data-track="${esc(m.id)}">⤓ traseu</button>` : ""}<button class="msgreply" data-reply="${esc(m.from)}" title="Răspunde">↩</button>${actions ? `<button class="msgsave" data-arch="${esc(m.id)}" title="Salvează în arhivă">💾</button><button class="msgdel" data-del="${esc(m.id)}" title="Șterge">🗑</button>` : ""}</div></div>`).join("") : ("<div class='small'>" + (actions ? "(niciun mesaj nou)" : "(nimic în arhivă)") + "</div>");
+  el.querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); hide("#panelSend"); });
+  el.querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { if (!requirePlan("receive_tracks")) return; try{ b.disabled = true; const j = await api("/track/" + b.dataset.track); await importTrackText(j.gpx); hide("#panelNet"); hide("#panelSend"); }catch(e){ toast(e.message); } b.disabled = false; });
+  el.querySelectorAll("[data-reply]").forEach(b => b.onclick = () => sendMessageTo(b.dataset.reply));
+  if (actions){
+    el.querySelectorAll("[data-arch]").forEach(b => b.onclick = () => archiveMsg(b.dataset.arch));
+    el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteMsg(b.dataset.del));
+    el.querySelectorAll(".msgrow").forEach(row => bindSwipeDelete(row));
+  }
+}
+async function archiveMsg(id){ try{ await api("/msg/archive", "POST", { id: id }); toast("Mesaj salvat în arhivă."); loadInbox(false); }catch(e){ toast(e.message); } }
+async function deleteMsg(id){ try{ await api("/msg/delete", "POST", { id: id }); loadInbox(false); }catch(e){ toast(e.message); } }
+function bindSwipeDelete(row){
+  let x0 = null, dx = 0;
+  row.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; x0 = e.clientX; dx = 0; try{ row.setPointerCapture(e.pointerId); }catch(_){} });
+  row.addEventListener("pointermove", e => { if (x0 == null) return; dx = e.clientX - x0; row.style.transform = "translateX(" + dx + "px)"; row.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / 220)); });
+  const end = () => { if (x0 == null) return; const id = row.dataset.mid; if (Math.abs(dx) > 90){ row.style.transition = "transform .15s, opacity .15s"; row.style.transform = "translateX(" + (dx > 0 ? 500 : -500) + "px)"; row.style.opacity = "0"; deleteMsg(id); } else { row.style.transform = ""; row.style.opacity = ""; } x0 = null; };
+  row.addEventListener("pointerup", end); row.addEventListener("pointercancel", end);
+}
+async function openArchive(name){
+  if (!Net.token){ toast("Intră în cont."); return; }
+  if ($("#sendTitle")) $("#sendTitle").textContent = "Arhivă – " + name;
+  $("#sendNote").textContent = "Tot ce ți-a trimis " + name + ":";
+  $("#sendWho").innerHTML = "<div id='archList'><div class='small'>Se încarcă…</div></div>";
+  show("#panelSend");
+  try{ const j = await api("/history?user=" + encodeURIComponent(name)); renderMsgList("#archList", j.items || [], false); }
+  catch(e){ const al = $("#archList"); if (al) al.innerHTML = "<div class='small'>" + esc(e.message) + "</div>"; }
 }
 function updateBadge(n){ const b = $("#netBadge"); if (!b) return; if (n > 0){ b.textContent = n > 9 ? "9+" : n; b.style.display = "flex"; } else { b.style.display = "none"; } }
 async function pollInbox(){
@@ -907,8 +935,10 @@ function openFriend(name){
     `<button class="primary" style="margin-top:6px" data-act="msg">💬 Trimite mesaj</button>`
   + `<button class="primary" style="margin-top:6px" data-act="track">🧭 Traseul (toată deplasarea + obiecte)</button>`
   + `<button style="margin-top:6px" data-act="photo">📷 Un obiect / poză salvată</button>`
-  + `<button style="margin-top:6px" data-act="file">📤 Trimite ca fișier (alte aplicații)</button>`;
+  + `<button style="margin-top:6px" data-act="file">📤 Trimite ca fișier (alte aplicații)</button>`
+  + `<button style="margin-top:6px" data-act="archive">📂 Arhivă (ce mi-a trimis)</button>`;
   $("#sendWho").querySelector('[data-act="msg"]').onclick = () => sendMessageTo(name);
+  $("#sendWho").querySelector('[data-act="archive"]').onclick = () => openArchive(name);
   $("#sendWho").querySelector('[data-act="track"]').onclick = () => sendTrackTo(name);
   $("#sendWho").querySelector('[data-act="photo"]').onclick = () => pickFindFor(name);
   $("#sendWho").querySelector('[data-act="file"]').onclick = () => { hide("#panelSend"); shareTrack(); };
