@@ -92,7 +92,6 @@ function recordPoint(lat, lng, acc){
   const s = App.session, prev = s.points[s.points.length - 1];
   if (prev){ const d = SlippyMap.distMeters(prev, {lat, lng}); if (d < 1.2) return; s.distance += d; }
   s.points.push({lat, lng, acc, t: Date.now()});
-  checkProximity(lat, lng);
   if (s.points.length % 10 === 0) DB.put("sessions", s);
 }
 
@@ -899,12 +898,17 @@ async function openArchive(name){
   try{ const j = await api("/history?user=" + encodeURIComponent(name)); renderMsgList("#archList", j.items || [], false); }
   catch(e){ const al = $("#archList"); if (al) al.innerHTML = "<div class='small'>" + esc(e.message) + "</div>"; }
 }
-function updateBadge(n){ const b = $("#netBadge"); if (!b) return; if (n > 0){ b.textContent = n > 9 ? "9+" : n; b.style.display = "flex"; } else { b.style.display = "none"; } }
+function updateBadge(n){
+  const b = $("#netBadge"); const bn = $("#btnNet");
+  if (bn) bn.classList.toggle("blink", n > 0);
+  if (!b) return;
+  if (n > 0){ b.textContent = n > 9 ? "9+" : n; b.style.display = "flex"; } else { b.style.display = "none"; }
+}
 async function pollInbox(){
   if (!Net.token) return;
   try{ const inb = await api("/inbox"); updateBadge(inb.unseen || 0);
     const newest = (inb.items || [])[0];
-    if (newest && !newest.seen && newest.id !== Net.lastNotified){ Net.lastNotified = newest.id; toast("📩 Mesaj nou de la " + newest.from + (newest.note ? ": " + newest.note : "")); beep(1100, 120); vibrate(80); }
+    if (newest && !newest.seen && newest.id !== Net.lastNotified){ Net.lastNotified = newest.id; toast("📩 Mesaj nou de la " + newest.from + (newest.note ? ": " + newest.note : "")); beep(1100, 130); setTimeout(() => beep(1500, 130), 160); vibrate([120, 80, 120]); }
   }catch(e){}
 }
 let _sendFind = null;

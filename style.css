@@ -163,3 +163,11 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .sun.night{color:#8891a0}
 .fieldline{margin-top:4px}
 #covNote{margin-top:8px}
+
+.msgrow{touch-action:pan-y}
+.msgsave,.msgdel{padding:4px 8px}
+.msgdel{filter:grayscale(.1)}
+#archList{max-height:52vh;overflow:auto}
+
+@keyframes netpulse{0%,100%{box-shadow:0 2px 10px rgba(0,0,0,.5),0 0 0 0 rgba(54,181,255,.7)}50%{box-shadow:0 2px 10px rgba(0,0,0,.5),0 0 0 10px rgba(54,181,255,0)}}
+#btnNet.blink{animation:netpulse 1.1s ease-out infinite;border:1px solid #36b5ff}
