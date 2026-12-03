@@ -538,13 +538,22 @@ function overlayBarVis(on){
 const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["UA","Ucraina"],["BG","Bulgaria"],["HU","Ungaria"],["AT","Austria"],["SI","Slovenia"],["HR","Croația"],["IT","Italia"],["ES","Spania"],["FR","Franța"]];
 const _EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
 const _EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
+// Map Warper: hărți vechi georeferențiate de comunitate (dale XYZ, Web Mercator, gratuite)
+const _MW = id => "https://mapwarper.net/maps/tile/" + id + "/{z}/{x}/{y}.png";
 // 1-2 hărți istorice gratuite per țară (se completează pe măsură ce confirmăm surse)
 const _AUSb = { name: "Austriacă 1:200k (zona graniței RO)", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta · parțial" };
 const _SOVb = { name: "Sovietică 1:50k (zona graniței RO)", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta · parțial" };
 const COUNTRY_MAPS = {
   RO: [
-    { name: "Planuri Tragere 1:20k", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
-    { name: "Austriacă 1:200k", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
+    { name: "Papasoglu 1871 (București)", url: _EH + "papasoglu_1871" + _EHZ, src: "eHarta · 1871" },
+    { name: "Harta României 1864", url: _MW("72451"), src: "Map Warper · țară" },
+    { name: "Cluj 1869", url: _MW("2005"), src: "Map Warper · oraș" },
+    { name: "România 1878–1918", url: _MW("44243"), src: "Map Warper · țară" },
+    { name: "Charta poștală ~1900", url: _EH + "misc_charta_telegrafo_postala" + _EHZ, src: "eHarta · ~1900" },
+    { name: "Austriacă 1:200k (~1910)", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
+    { name: "Planuri Tragere 1:20k (~1920)", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
+    { name: "Mărășești 1917 (front WW1)", url: _MW("95679"), src: "Map Warper · Vrancea" },
+    { name: "București 1930", url: _MW("112154"), src: "Map Warper · oraș" },
     { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" },
     { name: "Karte von Siebenbürgen (Transilv.)", url: _EH + "misc_karte_von_siebenburgen" + _EHZ, src: "eHarta" }
   ],
