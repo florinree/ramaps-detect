@@ -78,6 +78,7 @@ function onPos(p){
   status(`GPS ±${Math.round(acc)} m`);
   updateSun();
   if (App.scanning && Net.token && Date.now() - (App._lastLoc || 0) > 25000){ App._lastLoc = Date.now(); pushLoc(true); }
+  if (App.goingToCar && App.carPos){ const dcar = SlippyMap.distMeters({lat, lng}, App.carPos); if (dcar < 30) App.reachedCar = true; if (App.reachedCar && dcar > 150){ App.carPos = null; App.goingToCar = false; App.reachedCar = false; try{ localStorage.removeItem("dj_car"); }catch(e){} if (App.map) App.map.render(); toast("🚗 Ai plecat din zonă — am ascuns mașina."); } }
   if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
   if (App.follow) App.map.setView(lat, lng);
   if (App.scanning) recordPoint(lat, lng, acc);
@@ -150,6 +151,7 @@ async function toggleScan(){
     releaseWake();
     setScanUI(false); const sw = Math.round(s.distance * 2);
     toast("Scanare oprită · " + fmtLen(s.distance) + " · ~" + sw + " balansuri");
+    offerSendAfterStop();
   } else {
     if (!App.pos){ toast("Aștept semnal GPS…"); return; }
     App.session = {id: uid(), start: Date.now(), end: null, points: [], distance: 0};
@@ -367,9 +369,16 @@ function updateReturnGuidance(lat, lng){
 }
 
 // ---------- întoarcere la punctul de plecare (pe la obiecte) ----------
-function markCar(){ if (!requirePlan("car")) return; if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); localStorage.setItem("dj_car", JSON.stringify(App.pos)); }catch(e){} if (App.map) App.map.render(); toast("🚗 Mașina / plecarea marcată aici."); }
-function markStart(){ markCar(); }
-function goToCar(){ if (!requirePlan("car")) return; let c = null; try{ c = JSON.parse(localStorage.getItem("dj_car") || "null"); }catch(e){} if (!c) c = App.start; if (c){ navigateTo({lat: c.lat, lng: c.lng, name: "mașină"}); } else { toast("Marchează întâi mașina (🚗)."); } }
+function markCar(){
+  if (!requirePlan("car")) return;
+  if (App.carPos){ App.carPos = null; App.goingToCar = false; App.reachedCar = false; try{ localStorage.removeItem("dj_car"); }catch(e){} if (App.map) App.map.render(); toast("🚗 Mașina ștearsă de pe hartă."); return; }
+  if (!App.pos){ toast("Aștept GPS…"); return; }
+  App.carPos = {lat: App.pos.lat, lng: App.pos.lng};
+  try{ localStorage.setItem("dj_car", JSON.stringify(App.carPos)); }catch(e){}
+  if (App.map) App.map.render(); toast("🚗 Mașina marcată aici. Apasă din nou ca s-o ștergi.");
+}
+function markStart(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){} toast("Punct de plecare marcat aici."); }
+function goToCar(){ if (!requirePlan("car")) return; const c = App.carPos; if (c){ App.goingToCar = true; App.reachedCar = false; navigateTo({lat: c.lat, lng: c.lng, name: "mașină"}); } else { toast("Marchează întâi mașina (🚗)."); } }
 function buildHomeRoute(){
   if (!App.pos || !App.start) return null;
   const F = localFrame(App.pos.lat, App.pos.lng);
@@ -564,9 +573,9 @@ function draw(g){
     g.setLineDash([2, 6]); drawTrack(g, App.homePath, "rgba(255,255,255,.55)", 1); g.setLineDash([]);
     App.homePath.forEach((pt, i) => { const sp = m.latLngToScreen(pt.lat, pt.lng); g.fillStyle = (i === App.homePath.length - 1) ? "#2ee07f" : "#ffb428"; g.beginPath(); g.arc(sp.x, sp.y, 5, 0, 7); g.fill(); });
   }
-  // mașina / punctul de plecare
-  if (App.start){
-    const sp = m.latLngToScreen(App.start.lat, App.start.lng);
+  // mașina (marcator comutabil)
+  if (App.carPos){
+    const sp = m.latLngToScreen(App.carPos.lat, App.carPos.lng);
     if (!(sp.x < -30 || sp.x > w + 30 || sp.y < -30 || sp.y > h + 30)){
       g.save(); g.font = "22px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(sp.x, sp.y, 15, 0, 7); g.fill();
@@ -964,6 +973,17 @@ function pickFindFor(to){
     if (f){ _sendFind = f; doSend(to); }
   });
 }
+function offerSendAfterStop(){
+  if (!Net.token || !Net.friends || !Net.friends.length) return;   // doar dacă ai prieteni în cont
+  if (!App.sessions.length) return;                                 // traseul e deja salvat în Jurnal
+  _sendTrack = buildGPX(); _sendFind = null;
+  if ($("#sendTitle")) $("#sendTitle").textContent = "Traseu salvat ✓";
+  $("#sendNote").textContent = "E salvat în Jurnal. Vrei să-l trimiți și unui prieten?";
+  $("#sendWho").innerHTML = Net.friends.map(u => `<button class="primary" style="margin-top:6px" data-to="${esc(u)}">📤 Trimite lui ${esc(u)}</button>`).join("")
+    + `<button style="margin-top:10px" data-to="">Nu acum</button>`;
+  $("#sendWho").querySelectorAll("[data-to]").forEach(b => b.onclick = () => { if (b.dataset.to) doSendTrack(b.dataset.to); else hide("#panelSend"); });
+  show("#panelSend");
+}
 async function doSendTrack(to){
   if (!requirePlan("send_tracks")) return;
   if (!_sendTrack) return;
@@ -1025,6 +1045,7 @@ async function main(){
   App.sessions = (await DB.all("sessions")).filter(s => s.end);
   App.finds = await DB.all("finds");
   try{ App.start = JSON.parse(localStorage.getItem("rm_start") || "null"); }catch(e){}
+  try{ App.carPos = JSON.parse(localStorage.getItem("dj_car") || "null"); }catch(e){}
   App.sessions.forEach(s => s.points.forEach(p => addToGrid(p.lat, p.lng)));
   App.map = SlippyMap.create($("#map"));
   App.map.onDraw(draw);
