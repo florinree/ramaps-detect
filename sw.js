@@ -1,5 +1,5 @@
-const SHELL = "remaps-shell-v5";
-const APP = ["./","./index.html","./style.css","./map.js","./geo.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
+const SHELL = "remaps-shell-v8";
+const APP = ["./","./index.html","./style.css","./map.js","./geo.js","./license.js","./finds.js","./scanning.js","./navigation.js","./social.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== SHELL && !x.startsWith("tiles")).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
