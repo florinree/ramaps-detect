@@ -6,7 +6,7 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   const u = new URL(e.request.url);
   // dale OpenStreetMap: cache-first (hărțile vizitate merg și offline)
-  if (/tile\.openstreetmap\.org|server\.arcgisonline\.com|tile\.opentopomap\.org|services\.geo-spatial\.org|tiles\.nakarte\.me|mapwarper\.net/.test(u.host)){
+  if (/tile\.openstreetmap\.org|server\.arcgisonline\.com|tile\.opentopomap\.org|services\.geo-spatial\.org|tiles\.nakarte\.me/.test(u.host)){
     e.respondWith(caches.open("tiles-v1").then(async c => {
       const hit = await c.match(e.request); if (hit) return hit;
       try{ const r = await fetch(e.request); if (r && (r.ok || r.type === "opaque")) c.put(e.request, r.clone()); return r; }catch(err){ return hit || Response.error(); }
