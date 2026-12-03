@@ -67,14 +67,15 @@ function nearScanned(lat, lng){
 
 // ---------- GPS ----------
 function startGps(){
-  if (!navigator.geolocation){ status("Telefonul nu dă acces la GPS."); return; }
-  App.watchId = navigator.geolocation.watchPosition(onPos, onGpsErr, {enableHighAccuracy: true, maximumAge: 1000, timeout: 15000});
+  // achiziția GPS e în modulul Geo (geo.js); aici doar reacționăm la fiecare fix
+  App.watchId = Geo.watch(onPos, onGpsErr);
+  if (App.watchId == null) status("Telefonul nu dă acces la GPS.");
 }
 function onGpsErr(e){ status("GPS: " + (e.code === 1 ? "acces refuzat (permite localizarea)" : "semnal slab")); }
-function onPos(p){
-  const lat = p.coords.latitude, lng = p.coords.longitude, acc = p.coords.accuracy;
-  App.pos = {lat, lng, acc, t: Date.now()};
-  if (App.heading == null && p.coords.heading != null && !isNaN(p.coords.heading)) App.heading = p.coords.heading;
+function onPos(g){
+  const lat = g.lat, lng = g.lng, acc = g.acc;
+  App.pos = {lat, lng, acc, t: g.t};
+  if (App.heading == null && g.heading != null) App.heading = g.heading;
   status(`GPS ±${Math.round(acc)} m`);
   updateSun();
   if (App.scanning && Net.token && Date.now() - (App._lastLoc || 0) > 25000){ App._lastLoc = Date.now(); pushLoc(true); }
@@ -644,14 +645,7 @@ function openJournal(){
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-function buildGPX(){
-  let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Remaps">\n`;
-  App.finds.forEach(f => { g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time></wpt>\n`; });
-  App.sessions.forEach((s, i) => { g += `  <trk><name>Traseu ${i + 1}</name><trkseg>\n`;
-    s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
-    g += `  </trkseg></trk>\n`; });
-  g += `</gpx>`; return g;
-}
+function buildGPX(){ return Geo.buildGPX(App.finds, App.sessions); }
 function exportGPX(){ download("remaps.gpx", buildGPX(), "application/gpx+xml"); }
 async function shareTrack(){
   const gpx = buildGPX();
@@ -673,11 +667,11 @@ async function importTrack(e){
 }
 async function importTrackText(text){
   try{
-    const doc = new DOMParser().parseFromString(text, "application/xml");
-    const pts = [...doc.getElementsByTagName("trkpt")].map(n => { const tm = n.getElementsByTagName("time")[0]; return {lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: (tm && Date.parse(tm.textContent)) || Date.now()}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
-    const wpts = [...doc.getElementsByTagName("wpt")].map(n => { const nm = n.getElementsByTagName("name")[0]; return {id: uid(), lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: Date.now(), note: (nm ? nm.textContent : "primit") + " (primit)", photo: null, imported: true}; }).filter(p => isFinite(p.lat) && isFinite(p.lng));
+    const parsed = Geo.parseGPX(text);
+    const pts = parsed.points;
+    const wpts = parsed.waypoints.map(w => ({id: uid(), lat: w.lat, lng: w.lng, t: Date.now(), note: (w.name || "primit") + " (primit)", photo: null, imported: true}));
     if (!pts.length && !wpts.length){ toast("Fișierul nu conține traseu."); return; }
-    let dist = 0; for (let i = 1; i < pts.length; i++) dist += SlippyMap.distMeters(pts[i - 1], pts[i]);
+    let dist = Geo.pathLength(pts);
     if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
     for (const w of wpts){ await DB.put("finds", w); App.finds.push(w); }
     App.map.render();
@@ -1091,6 +1085,20 @@ async function main(){
   });
   if ($("#btnCover")) $("#btnCover").onclick = () => { App.showCoverage = !App.showCoverage; $("#btnCover").classList.toggle("on", App.showCoverage); App.map.render(); toast(App.showCoverage ? "Acoperirea scanată: pornită" : "Acoperirea scanată: oprită"); };
   if ($("#btnOffline")) $("#btnOffline").onclick = downloadArea;
+  // ---- Relief / hillshade (umbre de teren) — streaming direct din ESRI, nimic găzduit de noi ----
+  const RELIEF_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}";
+  function reliefFn(){ return (x, y, z) => `https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/${z}/${y}/${x}`; }
+  function setRelief(on){
+    App.relief = on;
+    if ($("#btnRelief")) $("#btnRelief").classList.toggle("on", on);
+    if ($("#reliefBar")) $("#reliefBar").style.display = on ? "block" : "none";
+    App.map.setRelief(on ? reliefFn() : null);
+    try{ localStorage.setItem("rm_relief", on ? "1" : "0"); }catch(e){}
+  }
+  if ($("#btnRelief")) $("#btnRelief").onclick = () => { setRelief(!App.relief); toast(App.relief ? "Relief pornit — vale/deal se văd pe hartă" : "Relief oprit"); };
+  if ($("#rlOp")) $("#rlOp").oninput = () => { const v = parseFloat($("#rlOp").value); App.map.setReliefOpacity(v); if ($("#rlV")) $("#rlV").textContent = Math.round(v * 100) + "%"; try{ localStorage.setItem("rm_relief_op", v); }catch(e){} };
+  try{ const ro = localStorage.getItem("rm_relief_op"); if (ro){ App.map.setReliefOpacity(parseFloat(ro)); if ($("#rlOp")) $("#rlOp").value = ro; if ($("#rlV")) $("#rlV").textContent = Math.round(parseFloat(ro) * 100) + "%"; } }catch(e){}
+  try{ if (localStorage.getItem("rm_relief") === "1") setRelief(true); }catch(e){}
   updateSun(); setInterval(updateSun, 60000);
   // hartă istorică (presets / custom)
   // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie

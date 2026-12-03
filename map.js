@@ -33,6 +33,9 @@ const SlippyMap = (() => {
       this.tiles = document.createElement("div");
       this.tiles.style.cssText = "position:absolute;left:0;top:0;will-change:transform";
       el.appendChild(this.tiles);
+      this.reliefDiv = document.createElement("div");
+      this.reliefDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.5;mix-blend-mode:multiply";
+      el.appendChild(this.reliefDiv);
       this.labelsDiv = document.createElement("div");
       this.labelsDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.labelsDiv);
@@ -44,6 +47,7 @@ const SlippyMap = (() => {
       el.appendChild(this.canvas);
       this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.overlayOff = {e:0, s:0}; this.alignMode = false;
       this.labelsCache = {}; this.labels = null;
+      this.reliefCache = {}; this.relief = null;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -141,6 +145,19 @@ const SlippyMap = (() => {
         const mppO = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
         this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppO) + "px," + (this.overlayOff.s / mppO) + "px)";
       }
+      // relief (hillshade) — strat de umbre peste harta de bază, ca să se vadă vale/deal
+      if (this.relief){
+        const needR = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needR[key] = true;
+          let img = this.reliefCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.relief(wx,ty,z); this.reliefCache[key]=img; this.reliefDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.reliefCache){ if (!needR[key]) this.reliefCache[key].style.left="-9999px"; }
+      }
       // etichete (nume localități) peste satelit
       if (this.labels){
         const needL = {};
@@ -169,6 +186,8 @@ const SlippyMap = (() => {
       return out;
     }
     setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
+    setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
+    setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
     setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; this.overlayDiv.style.transform = ""; } this.render(); }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
     moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }

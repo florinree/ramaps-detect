@@ -82,6 +82,9 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 .seg button{flex:1;min-width:92px;padding:9px 6px}
 .seg button.on{background:var(--a);border-color:var(--a);color:#042033;font-weight:700}
 .histseg button.on{background:#c06bff;border-color:#9a3df0;color:#fff}
+#btnRelief.on,#btnCover.on{background:var(--a);border-color:var(--a);color:#042033;font-weight:700}
+#reliefBar{margin:8px 0}
+#reliefBar input[type=range]{width:100%}
 #histUrl{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
 
 /* hărți premium */
