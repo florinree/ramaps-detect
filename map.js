@@ -188,7 +188,7 @@ const SlippyMap = (() => {
     setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
     setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
     setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
-    setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; this.overlayDiv.style.transform = ""; } this.render(); }
+    setOverlay(fn){ this.overlay = fn; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; if (!fn){ this.overlayDiv.style.transform = ""; } this.render(); }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
     moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
     resetOverlayOffset(){ this.overlayOff = {e:0, s:0}; this.render(); }
