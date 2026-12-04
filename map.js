@@ -45,7 +45,7 @@ const SlippyMap = (() => {
       this.canvas = document.createElement("canvas");
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
-      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.overlayOff = {e:0, s:0}; this.alignMode = false;
+      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.imgOverlay = null; this._imgEl = null; this.overlayOff = {e:0, s:0}; this.alignMode = false;
       this.labelsCache = {}; this.labels = null;
       this.reliefCache = {}; this.relief = null;
       this._bindGestures();
@@ -145,6 +145,15 @@ const SlippyMap = (() => {
         const mppO = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
         this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppO) + "px," + (this.overlayOff.s / mppO) + "px)";
       }
+      // strat istoric ca IMAGINE unică, așezată pe colțurile geografice (o foaie scanată, ex. Charta 1864)
+      if (this.imgOverlay && this._imgEl){
+        const o = this.imgOverlay;
+        const nw = this.latLngToScreen(o.n, o.w), se = this.latLngToScreen(o.s, o.e);
+        this._imgEl.style.left = nw.x + "px"; this._imgEl.style.top = nw.y + "px";
+        this._imgEl.style.width = (se.x - nw.x) + "px"; this._imgEl.style.height = (se.y - nw.y) + "px";
+        const mppI = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
+        this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppI) + "px," + (this.overlayOff.s / mppI) + "px)";
+      }
       // relief (hillshade) — strat de umbre peste harta de bază, ca să se vadă vale/deal
       if (this.relief){
         const needR = {};
@@ -188,7 +197,22 @@ const SlippyMap = (() => {
     setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
     setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
     setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
-    setOverlay(fn){ this.overlay = fn; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; if (!fn){ this.overlayDiv.style.transform = ""; } this.render(); }
+    setOverlay(fn){ this.overlay = fn; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
+      if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; } this.imgOverlay = null;
+      if (!fn){ this.overlayDiv.style.transform = ""; } this.render(); }
+    // o = {src, n, s, e, w} (colțuri geografice) sau null. Reutilizează overlayDiv/overlayOff → "Mută" merge la fel.
+    setImageOverlay(o){
+      this.overlay = null; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
+      if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; }
+      this.imgOverlay = o || null; this.overlayOff = {e:0, s:0}; this.overlayDiv.style.transform = "";
+      if (o){
+        const im = document.createElement("img");
+        im.alt = ""; im.decoding = "async"; im.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
+        im.onerror = () => { im.style.display = "none"; };
+        im.src = o.src; this._imgEl = im; this.overlayDiv.appendChild(im);
+      }
+      this.render();
+    }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
     moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
     resetOverlayOffset(){ this.overlayOff = {e:0, s:0}; this.render(); }
@@ -207,7 +231,7 @@ const SlippyMap = (() => {
           if (pinchStart && Math.abs(d - pinchStart) > 60){ const mid = pts.mid(); const r = el.getBoundingClientRect(); this.zoomTo(this.z + (d > pinchStart ? 1 : -1), mid.x - r.left, mid.y - r.top); pinchStart = d; }
           return;
         }
-        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; if (this.alignMode && this.overlay) this.moveOverlayBy(dx, dy); else this.panBy(dx, dy); }
+        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; if (this.alignMode && (this.overlay || this.imgOverlay)) this.moveOverlayBy(dx, dy); else this.panBy(dx, dy); }
       });
       const up = e => {
         if (!pts.has(e.pointerId)) return;

@@ -562,6 +562,11 @@ const OWNER_PRESETS = [
   { name: "Sovietică 1:100k", url: _EH + "mozaic_soviet100k" + _EHZ, src: "eHarta" },
   { name: "Sovietică 1:200k", url: _EH + "mozaic_soviet_200k" + _EHZ, src: "eHarta" }
 ];
+// foi scanate georeferențiate ca IMAGINE (Charta României Meridionale 1864) — doar contul florinree.
+// se așază pe colțurile geografice; poziția fină se face din butonul „Mută".
+const OWNER_SHEETS = [
+  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.6106, s: 44.4243, w: 25.4629, e: 25.8572 }
+];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
 
@@ -642,6 +647,15 @@ async function main(){
     overlayBarVis(true); syncBlend();
     $("#histNote").textContent = label || "Strat aplicat.";
   }
+  // foaie scanată ca imagine, așezată pe colțuri geografice (ex. Charta 1864)
+  function applyImgSheet(s){
+    Prem.active = null; premRender();
+    document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+    App.map.setImageOverlay({ src: s.src, n: s.n, s: s.s, e: s.e, w: s.w });
+    overlayBarVis(true); syncBlend();
+    if (s.n != null) App.map.setView((s.n + s.s) / 2, (s.e + s.w) / 2);
+    $("#histNote").textContent = s.name + " · harta ta. Apasă Mută și trage cu degetul ca s-o aduci la punct.";
+  }
   function renderCountryMaps(){
     const seg = $("#histCountry"); if (!seg) return;
     const c = ($("#layerCountry") && $("#layerCountry").value) || userCountry();
@@ -671,11 +685,13 @@ async function main(){
     sec.style.display = ok ? "" : "none";
     if (!ok) return;
     const list = $("#myMapList"); const arr = myMaps();
+    const sheetHtml = OWNER_SHEETS.map((m, i) => `<button class="mmsel mmsheet" data-ms="${i}">${esc(m.name)}</button>`).join("");
     const presetHtml = OWNER_PRESETS.map((m, i) => `<button class="mmsel mmpre" data-mp="${i}">${esc(m.name)}</button>`).join("");
     const savedHtml = arr.length
       ? arr.map((m, i) => `<button class="mmsel" data-mm="${i}">${esc(m.name)} <span class="mmx" data-del="${i}">\u2715</span></button>`).join("")
       : "<div class='small'>(nicio hartă proprie salvată)</div>";
-    list.innerHTML = presetHtml + savedHtml;
+    list.innerHTML = sheetHtml + presetHtml + savedHtml;
+    list.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => { const m = OWNER_SHEETS[+b.dataset.ms]; if (m){ applyImgSheet(m); list.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); } });
     list.querySelectorAll("[data-mp]").forEach(b => b.onclick = () => { const m = OWNER_PRESETS[+b.dataset.mp]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · privat"); } });
     list.querySelectorAll(".mmsel[data-mm]").forEach(b => b.onclick = (ev) => {
       if (ev.target && ev.target.classList.contains("mmx")){ const a = myMaps(); a.splice(+ev.target.dataset.del, 1); saveMyMaps(a); renderMyMaps(); return; }
