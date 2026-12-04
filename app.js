@@ -604,8 +604,21 @@ const OWNER_PRESETS = [
 // foi scanate georeferențiate ca IMAGINE (Charta României Meridionale 1864) — doar contul florinree.
 // se așază pe colțurile geografice; poziția fină se face din butonul „Mută".
 const OWNER_SHEETS = [
-  // limite mărite ×1.40 față de scara citită de pe riglă (3.70 m/px era prea mic cu ~40%); ver=2 resetează reglajul vechi salvat
-  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.64786, s: 44.38704, w: 25.38404, e: 25.93606, ver: 2 }
+  // Charta României Meridionale 1864 (Szathmári). Limite pe grila foilor (Columna=E, Seria=S),
+  // calibrate pe Potlogi (~140%), păstrând proporția fiecărei foi. Numele sunt provizorii — se schimbă ușor.
+  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.64786, s: 44.38704, w: 25.38404, e: 25.93606, ver: 2 },
+  { name: "Târgu Jiu 1864", src: "maps/ro/ch1864_03-04.jpg", n: 45.16684, s: 44.91134, w: 22.62394, e: 23.17596, ver: 1 },
+  { name: "Craiova 1864", src: "maps/ro/ch1864_04-07.jpg", n: 44.39229, s: 44.12097, w: 23.17596, e: 23.72798, ver: 1 },
+  { name: "Băilești 1864", src: "maps/ro/ch1864_04-08.jpg", n: 44.1357, s: 43.85592, w: 23.17596, e: 23.72798, ver: 1 },
+  { name: "Balș 1864", src: "maps/ro/ch1864_05-07.jpg", n: 44.39379, s: 44.11947, w: 23.72798, e: 24.28, ver: 1 },
+  { name: "Caracal 1864", src: "maps/ro/ch1864_05-08.jpg", n: 44.13235, s: 43.85927, w: 23.72798, e: 24.28, ver: 1 },
+  { name: "Pitești 1864", src: "maps/ro/ch1864_06-05.jpg", n: 44.91383, s: 44.64271, w: 24.28, e: 24.83202, ver: 1 },
+  { name: "Corabia 1864", src: "maps/ro/ch1864_06-08.jpg", n: 44.13415, s: 43.85747, w: 24.28, e: 24.83202, ver: 1 },
+  { name: "Turnu Măgurele 1864", src: "maps/ro/ch1864_06-09.jpg", n: 43.87037, s: 43.59961, w: 24.28, e: 24.83202, ver: 1 },
+  { name: "Găești 1864", src: "maps/ro/ch1864_07-05.jpg", n: 44.91337, s: 44.64317, w: 24.83202, e: 25.38404, ver: 1 },
+  { name: "Costești 1864", src: "maps/ro/ch1864_07-06.jpg", n: 44.65362, s: 44.38128, w: 24.83202, e: 25.38404, ver: 1 },
+  { name: "Târgoviște 1864", src: "maps/ro/ch1864_08-05.jpg", n: 44.91355, s: 44.64299, w: 25.38404, e: 25.93606, ver: 1 },
+  { name: "Ploiești 1864", src: "maps/ro/ch1864_ploiesti.jpg", n: 44.9066, s: 44.64994, w: 25.93606, e: 26.48808, ver: 1 }
 ];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
