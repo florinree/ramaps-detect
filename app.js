@@ -537,6 +537,39 @@ function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; loc
 function loadSheetCfg(s){ try{ return JSON.parse(localStorage.getItem(sheetCfgKey(s)) || "null"); }catch(e){ return null; } }
 function updateScaleReadout(){ const el=document.getElementById("ovScaleV"); if(el) el.textContent = Math.round(((App.map&&App.map.imgScale)||1)*100) + "%"; }
 
+// ---------- Backup telefon (export/import tot ce e salvat local) ----------
+const APP_VER = "1.1";
+async function backupExport(){
+  try{
+    const data = { app:"remaps", ver:APP_VER, exported:Date.now(), local:{}, db:{} };
+    for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if (/^(dj_|rm_|prem$)/.test(k)) data.local[k]=localStorage.getItem(k); }
+    data.db.sessions = await DB.all("sessions");
+    data.db.finds = await DB.all("finds");
+    const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "remaps-backup-" + new Date().toISOString().slice(0,10) + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    const n = (data.db.finds||[]).length, t = (data.db.sessions||[]).length;
+    if ($("#backupNote")) $("#backupNote").textContent = "Backup salvat: " + n + " găsiri, " + t + " trasee. Păstrează fișierul; conține și datele de cont.";
+    toast("Backup salvat în fișier.");
+  }catch(e){ toast("Nu am putut face backup."); }
+}
+function backupImportPick(){ const f=$("#backupFile"); if (f){ f.value=""; f.click(); } }
+async function backupImportFile(e){
+  const file = e.target.files && e.target.files[0]; if (!file) return;
+  try{
+    const data = JSON.parse(await file.text());
+    if (!data || data.app !== "remaps"){ toast("Fișier backup nevalid."); return; }
+    if (!confirm("Încarc datele din backup pe acest telefon? Se adaugă peste ce ai acum.")) return;
+    if (data.local){ for (const k in data.local){ try{ localStorage.setItem(k, data.local[k]); }catch(_){} } }
+    if (data.db){ for (const s of (data.db.sessions||[])){ try{ await DB.put("sessions", s); }catch(_){} } for (const fd of (data.db.finds||[])){ try{ await DB.put("finds", fd); }catch(_){} } }
+    toast("Backup încărcat. Repornesc aplicația…");
+    setTimeout(()=>location.reload(), 1200);
+  }catch(err){ toast("Nu am putut citi fișierul de backup."); }
+}
+function openSuggest(){ try{ location.href = "mailto:florinree@yahoo.co.uk?subject=" + encodeURIComponent("Remaps - sugestie") + "&body=" + encodeURIComponent("Scrie aici sugestia ta:\n\n"); }catch(e){} }
+
 // ========== cont + prieteni + mesaje ==========
 // Mutat în modulul social.js (Net, api, prieteni, inbox, mesaje, trimitere, pollFriendLocs).
 
@@ -594,6 +627,11 @@ async function main(){
   $("#btnFind").onclick = openFindForm;
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
+  if ($("#btnInfo")) $("#btnInfo").onclick = () => { if ($("#aboutVer")) $("#aboutVer").textContent = APP_VER; show("#panelInfo"); };
+  if ($("#btnBackupExport")) $("#btnBackupExport").onclick = backupExport;
+  if ($("#btnBackupImport")) $("#btnBackupImport").onclick = backupImportPick;
+  if ($("#backupFile")) $("#backupFile").onchange = backupImportFile;
+  if ($("#btnSuggest")) $("#btnSuggest").onclick = openSuggest;
   $("#btnPredict").onclick = predict;
   $("#btnLayer").onclick = () => { premRender(); renderMyMaps(); renderCountryMaps(); show("#panelLayers"); };
   // SOS

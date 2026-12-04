@@ -18,6 +18,7 @@
   <b class="brand">Remaps</b>
   <span id="gps" class="small">Aștept GPS…</span>
   <span id="sun" class="sun" style="display:none"></span>
+  <button id="btnInfo" title="Despre & Backup">ℹ</button>
 </header>
 
 <button id="btnCenter" title="Centrează pe mine">◎</button>
@@ -193,6 +194,25 @@
     <b>Mesaje primite</b>
     <div id="inboxList"></div>
   </div>
+</section>
+
+<!-- Despre & Backup -->
+<section id="panelInfo" class="panel tall">
+  <div class="ptop"><b>Despre &amp; Backup</b><button class="close">✕</button></div>
+  <b>Copie de siguranță (backup)</b>
+  <p class="small">Salvează într-un fișier tot ce ai pe acest telefon: găsiri, trasee/jurnal, hărțile și poziționările tale, setări. Pe alt telefon instalezi Remaps, apoi încarci fișierul ca să ai totul acolo.</p>
+  <div class="row">
+    <button id="btnBackupExport" class="primary" style="flex:1">⬇ Salvează backup</button>
+    <button id="btnBackupImport" style="flex:1">⬆ Încarcă backup</button>
+  </div>
+  <input id="backupFile" type="file" accept="application/json,.json" style="display:none">
+  <p class="small" id="backupNote">Contul, prietenii și mesajele vin automat când te loghezi pe telefonul nou — backup-ul e pentru datele salvate local.</p>
+  <hr class="sep">
+  <b>Despre Remaps</b>
+  <p class="small">Remaps — hărți și unelte pentru detecția de metale: urmărire traseu, zone deja scanate, găsiri cu poză, busolă și revenire la mașină, hărți istorice.</p>
+  <p class="small">Versiune <span id="aboutVer">—</span></p>
+  <p class="small">Sugestii, idei sau probleme? Scrie-mi: <a id="aboutMail" class="lnk" href="mailto:florinree@yahoo.co.uk?subject=Remaps%20-%20sugestie">florinree@yahoo.co.uk</a></p>
+  <button id="btnSuggest" class="primary">✉ Trimite o sugestie</button>
 </section>
 
 <!-- Trimite obiect către prieten -->
