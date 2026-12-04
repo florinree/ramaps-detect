@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0c0e13">
-<title>Remaps</title>
+<title>Detector Maps</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -15,30 +15,20 @@
 <div id="recDot"></div>
 
 <header id="bar">
-  <b class="brand">Remaps</b>
+  <b class="brand">Detector Maps</b>
   <span id="gps" class="small">Aștept GPS…</span>
-  <span id="sun" class="sun" style="display:none"></span>
-  <button id="btnInfo" title="Despre &amp; Backup">i</button>
 </header>
 
 <button id="btnCenter" title="Centrează pe mine">◎</button>
 <button id="btnLayer" title="Straturi hartă">🗺</button>
-<button id="btnResearch" title="Cercetare istorică (AI)">🔎</button>
 <button id="btnSos" title="Urgență">SOS</button>
-<button id="btnNet" title="Cont și prieteni">👥<span id="netBadge"></span></button>
-<button id="btnCar" title="Marchează mașina / plecarea aici">🚗</button>
-<button id="btnToCar" title="Du-mă la mașină">↩ La mașină</button>
 <div id="returnBar"></div>
-<div id="trackBar" style="display:none"><span id="trackBarText"></span><button id="trackBarClose">✕ Închide</button></div>
-<div id="alignBanner" style="display:none"><span id="alignText"></span><button id="alignCancel">Renunță</button></div>
-<div id="resPopup" style="display:none"><button id="resPopClose">✕</button><div id="resPopBody"></div></div>
-<div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><div class="brk"></div><button id="ovSmaller" class="ovbtn" title="Micșorează harta veche">⊖</button><span id="ovScaleV" class="blbl">100%</span><button id="ovBigger" class="ovbtn" title="Mărește harta veche">⊕</button><button id="ovRotL" class="ovbtn" title="Rotește spre stânga">↺</button><button id="ovRotR" class="ovbtn" title="Rotește spre dreapta">↻</button><button id="ovReset" class="ovbtn" title="Resetează poziția, mărimea și rotația">⟲</button><button id="ovMove" class="ovbtn ovmove" title="Mută harta veche">✥ Mută</button></div>
 
 <nav id="dock">
   <button id="btnScan" class="dockbtn"><span class="ico">▶</span><span class="lbl">Start scanare</span></button>
   <button id="btnFind" class="dockbtn find"><span class="ico">＋</span><span class="lbl">Am găsit</span></button>
   <button id="btnPredict" class="dockbtn"><span class="ico">🔮</span><span class="lbl">Predicție</span></button>
-  <button id="btnNav" class="dockbtn"><span class="ico">↩</span><span class="lbl">Întoarcere</span></button>
+  <button id="btnNav" class="dockbtn"><span class="ico">🧭</span><span class="lbl">Busolă</span></button>
   <button id="btnJournal" class="dockbtn"><span class="ico">☰</span><span class="lbl">Jurnal</span></button>
 </nav>
 
@@ -49,7 +39,7 @@
   <label class="photobtn">📷 Fotografiază obiectul
     <input id="findPhoto" type="file" accept="image/*" capture="environment" hidden>
   </label>
-  <img id="findPhotoPrev" class="zoomable" style="display:none">
+  <img id="findPhotoPrev" style="display:none">
   <button id="findGoogle" class="ghost">🔍 Caută obiectul pe Google</button>
   <textarea id="findNote" rows="2" placeholder="Notă scurtă (ce e, adâncime, detalii)…"></textarea>
   <button id="findSave" class="primary">Salvează găsirea</button>
@@ -57,21 +47,17 @@
 
 <!-- Busolă / navigare -->
 <section id="panelNav" class="panel">
-  <div class="ptop"><b>Întoarcere</b><button class="close">✕</button></div>
+  <div class="ptop"><b>Busolă și revenire la punct</b><button class="close">✕</button></div>
   <div class="compass">
     <div id="needle" class="needle">N</div>
     <div id="navArrow" class="navarrow">➤</div>
   </div>
   <div class="navinfo"><b id="navName">—</b><span id="navDist" class="big">—</span></div>
-  <p class="small">Pentru o găsire anume: deschide Jurnalul și apasă 🧭 pe ea.</p>
-  <hr class="sep">
-  <b>Înapoi la punctul de plecare</b>
-  <p class="small">Te duce la locul de unde ai pornit, pe un traseu care trece pe la obiectele găsite (re-scanezi zonele bune). Arată distanța aproximativă.</p>
   <div class="row">
-    <button id="navStart">🏁 Marchează plecarea aici</button>
-    <button id="navHome">↩ Du-mă la plecare</button>
-    <button id="navHomeStop" style="display:none">■ Oprește</button>
+    <button id="navCar">🚗 Marchează mașina aici</button>
+    <button id="navToCar">↩ Du-mă la mașină</button>
   </div>
+  <p class="small">Pentru o găsire anume: deschide Jurnalul și apasă 🧭 pe ea.</p>
   <hr class="sep">
   <b>Traseu de întoarcere (teren proaspăt)</b>
   <p class="small">Te duce înapoi la start pe o linie paralelă, alături de traseul dus, ca să scanezi pământ nescanat.</p>
@@ -91,17 +77,8 @@
     <div><span id="statDist">0 m</span><small>distanță</small></div>
     <div><span id="statTime">0</span><small>timp</small></div>
     <div><span id="statSess">0</span><small>scanări</small></div>
-    <div><span id="statSwings">0</span><small>balansuri</small></div>
-    <div><span id="statEnergy">0</span><small>kcal</small></div>
-    <div><span id="statCover">0</span><small>acoperit</small></div>
   </div>
-  <p class="small" id="covNote"></p>
-  <div class="small fieldline" id="sunsetLine"></div>
-  <div class="small fieldline" id="weatherLine"></div>
-  <div class="row"><label class="impbtn">📥 Importă traseu (fișier .gpx)<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
-  <label class="small jlabel">Ieșiri (apasă ca să le vezi pe hartă)</label>
-  <div id="sessList"></div>
-  <label class="small jlabel">Toate găsirile</label>
+  <div class="row"><button id="exGpx">⬇ Export GPX</button><button id="exCsv">⬇ Export CSV</button></div>
   <div id="findList"></div>
 </section>
 
@@ -109,16 +86,11 @@
   <div class="ptop"><b>Straturi hartă</b><button class="close">✕</button></div>
   <label class="small">Bază</label>
   <div class="seg"><button data-base="osm" class="on">Hartă</button><button data-base="sat">Satelit</button><button data-base="topo">Teren</button></div>
-  <div class="row"><button id="btnRelief">⛰️ Relief (vale/deal)</button></div>
-  <div id="reliefBar" style="display:none"><label class="small">Intensitate relief: <b id="rlV">50%</b></label><input id="rlOp" type="range" min="0.15" max="1" step="0.05" value="0.5"></div>
-  <div class="row"><button id="btnCimec">🏺 Situri arheologice (CIMEC/RAN)</button></div>
-  <p class="small" style="margin:2px 2px 6px">Siturile arheologice clasate sunt protejate prin lege — stratul ăsta te ajută să le vezi și să le <b>eviți</b>. Sursă: Patrimoniu Cultural Național (CIMEC/INP).</p>
-  <div class="row"><button id="btnCover">🟩 Acoperire (scanat)</button><button id="btnOffline">⬇ Descarcă zona (offline)</button></div>
-  <label class="small" style="margin-top:10px;display:block">Țara (pentru hărțile istorice)</label>
-  <select id="layerCountry" class="ninp"></select>
   <label class="small" style="margin-top:10px;display:block">Hartă istorică (suprapusă)</label>
-  <div class="seg histseg" id="histCountry">
-    <button data-histoff class="on">Oprită</button>
+  <div class="seg histseg">
+    <button data-hist="" class="on">Oprită</button>
+    <button data-hist="hab2">Habsburg II (1806–69)</button>
+    <button data-hist="hab3">Habsburg III (1869–87)</button>
   </div>
   <label class="small" style="margin-top:10px;display:block">Sau adresă proprie (șablon cu {z}/{x}/{y})</label>
   <input id="histUrl" type="text" placeholder="https://.../{z}/{x}/{y}.png" autocomplete="off">
@@ -126,18 +98,6 @@
   <label class="small" style="margin-top:10px;display:block">Transparență: <b id="opV">60%</b></label>
   <input id="histOp" type="range" min="0" max="1" step="0.05" value="0.6">
   <p class="small" id="histNote"></p>
-  <button id="btnAlign2" class="ghost" style="margin-top:6px">📍 Potrivește din 2 puncte</button>
-  <p class="small">Pentru hărțile tale scanate: atingi 2 repere pe harta veche și unde sunt în realitate, iar harta se potrivește singură (scară + rotație + poziție).</p>
-
-  <div id="ownerMaps" style="display:none">
-    <label class="small" style="margin-top:14px;display:block">🔒 Hărțile mele (doar contul florinree)</label>
-    <button id="btnCombined" class="ghost" style="width:100%;margin-bottom:8px;font-weight:700">🗺️ Harta 1864 — toată zona (un buton)</button>
-    <div id="myMapList" class="seg histseg" style="flex-wrap:wrap"></div>
-    <input id="myMapName" type="text" placeholder="Nume (ex: Harta 1870)" autocomplete="off" style="margin-top:6px">
-    <input id="myMapUrl" type="text" placeholder="https://.../{z}/{x}/{y}.png sau .jpg" autocomplete="off" style="margin-top:6px">
-    <button id="myMapAdd" class="ghost" style="margin-top:6px">➕ Salvează harta la contul meu</button>
-    <p class="small">Lipește adresa unei hărți (șablon cu {z}/{x}/{y}). Rămâne salvată doar la contul tău.</p>
-  </div>
 
   <label class="small" style="margin-top:14px;display:block">Hărți premium (plătite)</label>
   <div id="premStatus" class="small premst">—</div>
@@ -174,121 +134,9 @@
   </div>
 </section>
 
-<!-- Cont + prieteni + mesaje -->
-<section id="panelNet" class="panel tall">
-  <div class="ptop"><b>Cont și prieteni</b><button class="close">✕</button></div>
-  <div id="netAuth">
-    <div class="seg"><button id="tabLogin" class="on">Intră în cont</button><button id="tabReg">Cont nou</button></div>
-    <div id="formLogin">
-      <input id="liLogin" class="ninp" placeholder="utilizator sau email" autocomplete="username">
-      <input id="liPass" class="ninp" type="password" placeholder="parolă" autocomplete="current-password">
-      <button id="btnLogin" class="primary">Intră</button>
-    </div>
-    <div id="formReg" style="display:none">
-      <input id="rgUser" class="ninp" placeholder="nume utilizator (litere, cifre, _ .)" autocomplete="username">
-      <input id="rgEmail" class="ninp" type="email" placeholder="email" autocomplete="email">
-      <input id="rgPass" class="ninp" type="password" placeholder="parolă (min 6 caractere)" autocomplete="new-password">
-      <label class="small" style="display:block;margin:2px 2px 4px">Țara ta</label>
-      <select id="rgCountry" class="ninp"></select>
-      <button id="btnReg" class="primary">Creează cont</button>
-    </div>
-    <p class="small">Contul îți permite să adaugi prieteni și să trimiteți obiecte găsite (poză + locație). Nimeni nu vede lista cu toți utilizatorii.</p>
-  </div>
-  <div id="netHome" style="display:none">
-    <div class="small">Conectat ca <b id="netUser"></b> · <a id="btnLogout" class="lnk">ieși</a></div>
-    <hr class="sep">
-    <b>Adaugă prieten</b>
-    <p class="small">Scrie numele exact al utilizatorului cu care vrei să lucrezi; el primește o cerere pe care o acceptă.</p>
-    <div class="row"><input id="frName" class="ninp" style="flex:1" placeholder="nume utilizator"><button id="btnAddFr">Adaugă</button></div>
-    <div id="frIncoming"></div>
-    <div id="frList"></div>
-    <hr class="sep">
-    <b>Mesaje primite</b>
-    <div id="inboxList"></div>
-  </div>
-</section>
-
-<!-- Cercetare istorică cu AI -->
-<section id="panelResearch" class="panel tall">
-  <div class="ptop"><b>Cercetare istorică (AI)</b><button class="close">✕</button></div>
-  <p class="small">Descrie ce cauți. Caut situri în surse deschise (OpenStreetMap istoric + Wikipedia) din <b>zona de pe ecran</b> și le evaluez cu AI (relevanță, tip, context). Apropie harta pe zona dorită înainte.</p>
-  <textarea id="resDesc" rows="3" placeholder="ex: sat vechi părăsit, biserică de lemn, cetate dacică, câmp de bătălie, conac boieresc, loc cu monede..."></textarea>
-  <label class="small" style="display:block;margin:8px 0"><input type="checkbox" id="resRelief"> Suprapune relieful (umbre ESRI) peste rezultate</label>
-  <button id="btnResRun" class="primary">🔎 Caută în zona de pe ecran</button>
-  <div id="resStatus" class="small" style="margin-top:8px"></div>
-  <div id="resList" style="margin-top:8px"></div>
-  <p class="small" style="margin-top:10px;opacity:.75">Notă: arhivele de ziare și registrele cadastrale nu au acces liber automat, deci nu sunt incluse. Sursele folosite sunt gratuite (OpenStreetMap, Wikipedia, Workers AI).</p>
-</section>
-
-<!-- Despre & Backup -->
-<section id="panelInfo" class="panel tall">
-  <div class="ptop"><b>Despre &amp; Backup</b><button class="close">✕</button></div>
-  <b>Copie de siguranță (backup)</b>
-  <p class="small">Salvează într-un fișier tot ce ai pe acest telefon: găsiri, trasee/jurnal, hărțile și poziționările tale, setări. Pe alt telefon instalezi Remaps, apoi încarci fișierul ca să ai totul acolo.</p>
-  <div class="row">
-    <button id="btnBackupExport" class="primary" style="flex:1">⬇ Salvează backup</button>
-    <button id="btnBackupImport" style="flex:1">⬆ Încarcă backup</button>
-  </div>
-  <input id="backupFile" type="file" accept="application/json,.json" style="display:none">
-  <p class="small" id="backupNote">Contul, prietenii și mesajele vin automat când te loghezi pe telefonul nou — backup-ul e pentru datele salvate local.</p>
-  <hr class="sep">
-  <b>Despre Remaps</b>
-  <p class="small">Remaps — hărți și unelte pentru detecția de metale: urmărire traseu, zone deja scanate, găsiri cu poză, busolă și revenire la mașină, hărți istorice.</p>
-  <p class="small">Versiune <span id="aboutVer">—</span></p>
-  <p class="small">Sugestii, idei sau probleme? Scrie-mi: <a id="aboutMail" class="lnk" href="mailto:florinree@yahoo.co.uk?subject=Remaps%20-%20sugestie">florinree@yahoo.co.uk</a></p>
-  <button id="btnSuggest" class="primary">✉ Trimite o sugestie</button>
-  <hr class="sep">
-  <b>Noutăți / Istoric versiuni</b>
-  <div id="changelog" style="margin-top:6px"></div>
-</section>
-
-<!-- Trimite obiect către prieten -->
-<section id="panelSend" class="panel">
-  <div class="ptop"><b id="sendTitle">Trimite obiectul</b><button class="close">✕</button></div>
-  <p class="small" id="sendNote"></p>
-  <div id="sendWho"></div>
-</section>
-
-<!-- Ecran de plată (ASCUNS până la activarea plății) -->
-<section id="panelPay" class="panel tall">
-  <div class="ptop"><b>Deblochează Remaps</b><button class="close">✕</button></div>
-  <p class="small" id="payInfo"></p>
-  <div class="payt">
-    <div class="paycard">
-      <div class="payh">Bază <b id="payBasic">€9.99</b></div>
-      <ul class="small">
-        <li>Hartă + hărțile istorice de acum</li>
-        <li>Scanare, găsiri, jurnal, SOS</li>
-        <li>Primește trasee de la prieteni</li>
-      </ul>
-      <button class="primary" data-buy="basic">Cumpără Bază</button>
-    </div>
-    <div class="paycard best">
-      <div class="payh">Complet <b id="payFull">€29.99</b></div>
-      <ul class="small">
-        <li>Tot din Bază, plus:</li>
-        <li>Întoarcere la mașină / plecare</li>
-        <li>Salvare + trimitere trasee</li>
-        <li>Predicție „unde să sapi"</li>
-        <li>Suprapunere + aliniere hărți</li>
-        <li>Hărți noi adăugate în viitor</li>
-      </ul>
-      <button class="primary" data-buy="full">Cumpără Complet</button>
-    </div>
-  </div>
-  <p class="small">Plată unică. Hărțile folosesc date deschise (eHarta).</p>
-</section>
-
 <div id="toast"></div>
 
 <script src="map.js"></script>
-<script src="geo.js"></script>
-<script src="license.js"></script>
-<script src="finds.js"></script>
-<script src="scanning.js"></script>
-<div id="imgLightbox" style="display:none"><span id="lbClose">✕</span><img id="lbImg"></div>
-<script src="navigation.js"></script>
-<script src="social.js"></script>
 <script src="app.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>
