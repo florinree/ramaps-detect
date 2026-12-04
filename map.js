@@ -42,12 +42,16 @@ const SlippyMap = (() => {
       this.overlayDiv = document.createElement("div");
       this.overlayDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.6";
       el.appendChild(this.overlayDiv);
+      this.cimecDiv = document.createElement("div");   // strat situri arheologice (CIMEC/RAN), deasupra hărților
+      this.cimecDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.9";
+      el.appendChild(this.cimecDiv);
       this.canvas = document.createElement("canvas");
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
       this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.imgOverlay = null; this._imgEl = null; this.imgScale = 1; this.imgRot = 0; this.overlayOff = {e:0, s:0}; this.alignMode = false;
       this.labelsCache = {}; this.labels = null;
       this.reliefCache = {}; this.relief = null;
+      this.cimecCache = {}; this.cimec = null;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -185,6 +189,19 @@ const SlippyMap = (() => {
         }
         for (const key in this.labelsCache){ if (!needL[key]) this.labelsCache[key].style.left="-9999px"; }
       }
+      // strat situri arheologice (CIMEC/RAN) – peste tot, ca să le poți evita
+      if (this.cimec){
+        const needC = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needC[key] = true;
+          let img = this.cimecCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.cimec(wx,ty,z); this.cimecCache[key]=img; this.cimecDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.cimecCache){ if (!needC[key]) this.cimecCache[key].style.left="-9999px"; }
+      }
       this.tiles.style.transform = "translate(0,0)";
       this.emit("render");
       if (this._onDraw) this._onDraw(this.canvas.getContext("2d"));
@@ -201,6 +218,8 @@ const SlippyMap = (() => {
     }
     setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
     setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
+    setCimec(fn){ this.cimec = fn; if (!fn){ for (const k in this.cimecCache){ this.cimecCache[k].remove(); } this.cimecCache = {}; } this.render(); }
+    setCimecOpacity(v){ this.cimecDiv.style.opacity = v; }
     setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
     setOverlay(fn){ this.overlay = fn; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
       if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; } this.imgOverlay = null;

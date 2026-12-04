@@ -593,7 +593,7 @@ async function runResearch(){
   const c1 = m.screenToLatLng(0, 0), c2 = m.screenToLatLng(m.w, m.h);
   const bbox = { n: Math.max(c1.lat, c2.lat), s: Math.min(c1.lat, c2.lat), w: Math.min(c1.lng, c2.lng), e: Math.max(c1.lng, c2.lng) };
   const st = $("#resStatus"); const btn = $("#btnResRun");
-  st.textContent = "Caut în surse deschise și evaluez cu AI… (10–25s)"; $("#resList").innerHTML = "";
+  st.textContent = "Caut situri și evaluez cu AI… (10–25s)"; $("#resList").innerHTML = "";
   if (btn) btn.disabled = true;
   try{
     const r = await api("/research", "POST", { description: desc, bbox });
@@ -810,6 +810,24 @@ async function main(){
   if ($("#rlOp")) $("#rlOp").oninput = () => { const v = parseFloat($("#rlOp").value); App.map.setReliefOpacity(v); if ($("#rlV")) $("#rlV").textContent = Math.round(v * 100) + "%"; try{ localStorage.setItem("rm_relief_op", v); }catch(e){} };
   try{ const ro = localStorage.getItem("rm_relief_op"); if (ro){ App.map.setReliefOpacity(parseFloat(ro)); if ($("#rlOp")) $("#rlOp").value = ro; if ($("#rlV")) $("#rlV").textContent = Math.round(parseFloat(ro) * 100) + "%"; } }catch(e){}
   try{ if (localStorage.getItem("rm_relief") === "1") setRelief(true); }catch(e){}
+  // ---- Situri arheologice CIMEC/RAN (ArcGIS export per dală) — ca să le vezi și să le eviți ----
+  function cimecFn(){
+    return (x, y, z) => {
+      const M = 20037508.342789244, t = 2 * M / Math.pow(2, z);
+      const xmin = -M + x * t, xmax = xmin + t, ymax = M - y * t, ymin = ymax - t;
+      return "https://eism.geo-spatial.ro/eismgeo/rest/services/Patrimoniu/PatrimoniuWM/MapServer/export"
+        + "?bbox=" + xmin + "," + ymin + "," + xmax + "," + ymax
+        + "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96&layers=show:0,5,6&f=image";
+    };
+  }
+  function setCimec(on){
+    App.cimec = on;
+    if ($("#btnCimec")) $("#btnCimec").classList.toggle("on", on);
+    App.map.setCimec(on ? cimecFn() : null);
+    try{ localStorage.setItem("rm_cimec", on ? "1" : "0"); }catch(e){}
+  }
+  if ($("#btnCimec")) $("#btnCimec").onclick = () => { setCimec(!App.cimec); toast(App.cimec ? "Situri arheologice CIMEC: pornit — evită-le, sunt protejate!" : "Situri CIMEC: oprit"); };
+  try{ if (localStorage.getItem("rm_cimec") === "1") setCimec(true); }catch(e){}
   updateSun(); setInterval(updateSun, 60000);
   // hartă istorică (presets / custom)
   // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie
