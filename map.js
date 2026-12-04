@@ -33,13 +33,29 @@ const SlippyMap = (() => {
       this.tiles = document.createElement("div");
       this.tiles.style.cssText = "position:absolute;left:0;top:0;will-change:transform";
       el.appendChild(this.tiles);
+      this.reliefDiv = document.createElement("div");
+      this.reliefDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.5;mix-blend-mode:multiply";
+      el.appendChild(this.reliefDiv);
+      this.labelsDiv = document.createElement("div");
+      this.labelsDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
+      el.appendChild(this.labelsDiv);
       this.overlayDiv = document.createElement("div");
       this.overlayDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.6";
       el.appendChild(this.overlayDiv);
+      this.sheetsDiv = document.createElement("div");   // strat combinat (toate foile 1864 odată)
+      this.sheetsDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.8";
+      el.appendChild(this.sheetsDiv);
+      this.cimecDiv = document.createElement("div");   // strat situri arheologice (CIMEC/RAN), deasupra hărților
+      this.cimecDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.9";
+      el.appendChild(this.cimecDiv);
       this.canvas = document.createElement("canvas");
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
-      this.tileCache = {}; this.ovCache = {}; this.overlay = null;
+      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.imgOverlay = null; this._imgEl = null; this.imgScale = 1; this.imgRot = 0; this.overlayOff = {e:0, s:0}; this.alignMode = false;
+      this.labelsCache = {}; this.labels = null;
+      this.reliefCache = {}; this.relief = null;
+      this.cimecCache = {}; this.cimec = null;
+      this.sheetsEls = {}; this.sheets = null;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -125,23 +141,146 @@ const SlippyMap = (() => {
       // strat istoric (suprapus), aceleași dale, altă sursă
       if (this.overlay){
         const needO = {};
-        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
-          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
-          const key = z + "/" + wx + "/" + ty; needO[key] = true;
+        // overzoom: dacă stratul are zoom maxim (ex. dale istorice z12), la zoom mai
+        // mare refolosim dalele de la zoom-ul maxim, mărite — ca să rămână vizibil
+        const smax = this.overlayMaxZoom || z;
+        const sz = Math.min(z, smax);
+        const f = Math.pow(2, z - sz);        // factor de mărire (>=1)
+        const ns = Math.pow(2, sz);
+        const sizePx = TILE * f;
+        const minSx = Math.floor(minTx / f), maxSx = Math.floor(maxTx / f);
+        const minSy = Math.floor(minTy / f), maxSy = Math.floor(maxTy / f);
+        for (let sx = minSx; sx <= maxSx; sx++) for (let sy = minSy; sy <= maxSy; sy++){
+          const wx = ((sx % ns) + ns) % ns; if (sy < 0 || sy >= ns) continue;
+          const key = sz + "/" + wx + "/" + sy; needO[key] = true;
           let img = this.ovCache[key];
-          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
-            img.onerror=()=>{img.style.display="none"}; img.src=this.overlay(wx,ty,z); this.ovCache[key]=img; this.overlayDiv.appendChild(img); }
-          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.position="absolute";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.overlay(wx, sy, sz); this.ovCache[key]=img; this.overlayDiv.appendChild(img); }
+          img.style.width=sizePx+"px"; img.style.height=sizePx+"px";
+          img.style.left=(sx*sizePx-originX)+"px"; img.style.top=(sy*sizePx-originY)+"px"; img.style.visibility="";
         }
         for (const key in this.ovCache){ if (!needO[key]) this.ovCache[key].style.left="-9999px"; }
+        const mppO = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
+        this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppO) + "px," + (this.overlayOff.s / mppO) + "px)";
+      }
+      // strat istoric ca IMAGINE unică, așezată pe colțurile geografice (o foaie scanată, ex. Charta 1864)
+      if (this.imgOverlay && this._imgEl){
+        const o = this.imgOverlay, sc = this.imgScale || 1;
+        // scalare în jurul centrului (reglaj fin de mărime din aplicație)
+        const cLat = (o.n + o.s) / 2, cLng = (o.e + o.w) / 2;
+        const hLat = (o.n - o.s) / 2 * sc, hLng = (o.e - o.w) / 2 * sc;
+        const nw = this.latLngToScreen(cLat + hLat, cLng - hLng), se = this.latLngToScreen(cLat - hLat, cLng + hLng);
+        this._imgEl.style.left = nw.x + "px"; this._imgEl.style.top = nw.y + "px";
+        this._imgEl.style.width = (se.x - nw.x) + "px"; this._imgEl.style.height = (se.y - nw.y) + "px";
+        this._imgEl.style.transformOrigin = "center center";
+        this._imgEl.style.transform = (this.imgRot ? "rotate(" + this.imgRot + "deg)" : "");
+        const mppI = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
+        this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppI) + "px," + (this.overlayOff.s / mppI) + "px)";
+      }
+      // relief (hillshade) — strat de umbre peste harta de bază, ca să se vadă vale/deal
+      if (this.relief){
+        const needR = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needR[key] = true;
+          let img = this.reliefCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.relief(wx,ty,z); this.reliefCache[key]=img; this.reliefDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.reliefCache){ if (!needR[key]) this.reliefCache[key].style.left="-9999px"; }
+      }
+      // etichete (nume localități) peste satelit
+      if (this.labels){
+        const needL = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needL[key] = true;
+          let img = this.labelsCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.labels(wx,ty,z); this.labelsCache[key]=img; this.labelsDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.labelsCache){ if (!needL[key]) this.labelsCache[key].style.left="-9999px"; }
+      }
+      // strat combinat: toate foile 1864 odată (doar cele din zona vizibilă se încarcă)
+      if (this.sheets){
+        const needS = {};
+        for (const sh of this.sheets){
+          const sc = sh.scale || 1;
+          const cLat0 = (sh.n + sh.s) / 2, cLng0 = (sh.e + sh.w) / 2;
+          const mlat = 110574, mlng = 111320 * Math.cos(cLat0 * Math.PI / 180);
+          const cLat = cLat0 - (sh.offS || 0) / mlat;        // reglajul "Mută" per foaie
+          const cLng = cLng0 + (sh.offE || 0) / mlng;
+          const hLat = (sh.n - sh.s) / 2 * sc, hLng = (sh.e - sh.w) / 2 * sc;
+          const nw = this.latLngToScreen(cLat + hLat, cLng - hLng), se = this.latLngToScreen(cLat - hLat, cLng + hLng);
+          if (se.x < -60 || nw.x > this.w + 60 || se.y < -60 || nw.y > this.h + 60) continue;   // în afara ecranului
+          needS[sh.src] = true;
+          let img = this.sheetsEls[sh.src];
+          if (!img){ img = document.createElement("img"); img.alt = ""; img.decoding = "async"; img.style.position = "absolute"; img.onerror = () => { img.style.display = "none"; }; img.src = sh.src; this.sheetsEls[sh.src] = img; this.sheetsDiv.appendChild(img); }
+          img.style.left = nw.x + "px"; img.style.top = nw.y + "px"; img.style.width = (se.x - nw.x) + "px"; img.style.height = (se.y - nw.y) + "px";
+          img.style.transformOrigin = "center center"; img.style.transform = (sh.rot ? "rotate(" + sh.rot + "deg)" : "");
+          img.style.display = "";
+        }
+        for (const src in this.sheetsEls){ if (!needS[src]){ this.sheetsEls[src].remove(); delete this.sheetsEls[src]; } }   // eliberează memoria
+      }
+      // strat situri arheologice (CIMEC/RAN) – peste tot, ca să le poți evita
+      if (this.cimec){
+        const needC = {};
+        for (let tx = minTx; tx <= maxTx; tx++) for (let ty = minTy; ty <= maxTy; ty++){
+          const wx = ((tx % n) + n) % n; if (ty < 0 || ty >= n) continue;
+          const key = z + "/" + wx + "/" + ty; needC[key] = true;
+          let img = this.cimecCache[key];
+          if (!img){ img = document.createElement("img"); img.alt=""; img.decoding="async"; img.style.cssText="position:absolute;width:"+TILE+"px;height:"+TILE+"px";
+            img.onerror=()=>{img.style.display="none"}; img.src=this.cimec(wx,ty,z); this.cimecCache[key]=img; this.cimecDiv.appendChild(img); }
+          img.style.left=(tx*TILE-originX)+"px"; img.style.top=(ty*TILE-originY)+"px"; img.style.visibility="";
+        }
+        for (const key in this.cimecCache){ if (!needC[key]) this.cimecCache[key].style.left="-9999px"; }
       }
       this.tiles.style.transform = "translate(0,0)";
       this.emit("render");
       if (this._onDraw) this._onDraw(this.canvas.getContext("2d"));
     }
     onDraw(fn){ this._onDraw = fn; this.render(); }
-    setOverlay(fn){ this.overlay = fn; if (!fn){ for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {}; } this.render(); }
+    boundsTiles(z){
+      const c = project(this.center.lat, this.center.lng, z);
+      const originX = c.x - this.w/2, originY = c.y - this.h/2, n = Math.pow(2, z);
+      const minTx = Math.floor(originX/TILE), minTy = Math.floor(originY/TILE);
+      const maxTx = Math.floor((originX+this.w)/TILE), maxTy = Math.floor((originY+this.h)/TILE);
+      const out = [];
+      for (let tx=minTx; tx<=maxTx; tx++) for (let ty=minTy; ty<=maxTy; ty++){ const wx=((tx%n)+n)%n; if (ty<0||ty>=n) continue; out.push({x:wx,y:ty,z:z}); }
+      return out;
+    }
+    setLabels(fn){ this.labels = fn; if (!fn){ for (const k in this.labelsCache){ this.labelsCache[k].remove(); } this.labelsCache = {}; } this.render(); }
+    setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
+    setCimec(fn){ this.cimec = fn; if (!fn){ for (const k in this.cimecCache){ this.cimecCache[k].remove(); } this.cimecCache = {}; } this.render(); }
+    setCimecOpacity(v){ this.cimecDiv.style.opacity = v; }
+    setSheets(arr){ this.sheets = arr || null; for (const k in this.sheetsEls){ this.sheetsEls[k].remove(); } this.sheetsEls = {}; this.render(); }
+    setSheetsOpacity(v){ this.sheetsDiv.style.opacity = v; }
+    setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
+    setOverlay(fn, maxZoom){ this.overlay = fn; this.overlayMaxZoom = maxZoom || null; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
+      if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; } this.imgOverlay = null;
+      if (!fn){ this.overlayDiv.style.transform = ""; } this.render(); }
+    // o = {src, n, s, e, w} (colțuri geografice) sau null. Reutilizează overlayDiv/overlayOff → "Mută" merge la fel.
+    setImageOverlay(o){
+      this.overlay = null; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
+      if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; }
+      this.imgOverlay = o || null; this.imgScale = 1; this.imgRot = 0; this.overlayOff = {e:0, s:0}; this.overlayDiv.style.transform = "";
+      if (o){
+        const im = document.createElement("img");
+        im.alt = ""; im.decoding = "async"; im.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
+        im.onerror = () => { im.style.display = "none"; };
+        im.src = o.src; this._imgEl = im; this.overlayDiv.appendChild(im);
+      }
+      this.render();
+    }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
+    setImageScale(v){ this.imgScale = v > 0 ? v : 1; this.render(); }
+    setImageRotate(d){ this.imgRot = d || 0; this.render(); }
+    setOverlayOffset(e, s){ this.overlayOff = {e: e || 0, s: s || 0}; this.render(); }
+    moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
+    resetOverlayOffset(){ this.overlayOff = {e:0, s:0}; this.render(); }
+    setAlign(on){ this.alignMode = !!on; }
     setSource(name){ if (!SOURCES[name]) return; this.source = name; const mz = SOURCES[name].max || 19; if (this.z > mz) this.z = mz; this.render(); this.emit("move"); }
 
     _bindGestures(){
@@ -156,7 +295,7 @@ const SlippyMap = (() => {
           if (pinchStart && Math.abs(d - pinchStart) > 60){ const mid = pts.mid(); const r = el.getBoundingClientRect(); this.zoomTo(this.z + (d > pinchStart ? 1 : -1), mid.x - r.left, mid.y - r.top); pinchStart = d; }
           return;
         }
-        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; this.panBy(dx, dy); }
+        if (last){ const dx = e.clientX - last.x, dy = e.clientY - last.y; last.moved += Math.abs(dx) + Math.abs(dy); last.x = e.clientX; last.y = e.clientY; if (this.alignMode && (this.overlay || this.imgOverlay)) this.moveOverlayBy(dx, dy); else this.panBy(dx, dy); }
       });
       const up = e => {
         if (!pts.has(e.pointerId)) return;
@@ -229,6 +368,6 @@ const SlippyMap = (() => {
   }
 
     // transformă un șablon "https://host/{z}/{x}/{y}.png" într-o funcție de dale
-  function tmpl(str){ return (x, y, z) => str.replace("{z}", z).replace("{x}", x).replace("{y}", y).replace("{s}", ["a","b","c"][(x+y)%3]); }
+  function tmpl(str){ return (x, y, z) => { const fy = Math.pow(2, z) - 1 - y; return str.replace("{z}", z).replace("{x}", x).replace("{-y}", fy).replace("{y}", y).replace("{s}", ["a","b","c"][(x+y)%3]); }; }
   return {create: el => new Map(el), distMeters, bearing, TILES, SOURCES, setGoogleKey, tmpl};
 })();

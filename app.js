@@ -32,6 +32,7 @@ const App = {
   finds: [], sessions: [], navTarget: null, wakeLock: null,
   lastAlert: 0, alertedCells: new Set(),
   THRESH: 5,   // metri: cât de aproape de o zonă scanată = avertizare
+  start: null, homePath: null, homeIdx: 0, returningHome: false,
 };
 const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -51,159 +52,45 @@ function beep(freq = 880, ms = 160){
 }
 function vibrate(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
 
-// ---------- grilă pentru zone scanate (căutare rapidă) ----------
-function cellKey(lat, lng){ return Math.round(lat * 11000) + ":" + Math.round(lng * 11000 * Math.cos(lat * Math.PI / 180)); }
-function addToGrid(lat, lng){ const k = cellKey(lat, lng); let a = App.grid.get(k); if (!a){ a = []; App.grid.set(k, a); } a.push({lat, lng}); }
-function nearScanned(lat, lng){
-  const base = cellKey(lat, lng).split(":").map(Number);
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++){
-    const a = App.grid.get((base[0] + dx) + ":" + (base[1] + dy));
-    if (!a) continue;
-    for (const p of a) if (SlippyMap.distMeters({lat, lng}, p) <= App.THRESH) return p;
-  }
-  return null;
-}
+// ---------- grilă / zone scanate → scanning.js ----------
 
 // ---------- GPS ----------
 function startGps(){
-  if (!navigator.geolocation){ status("Telefonul nu dă acces la GPS."); return; }
-  App.watchId = navigator.geolocation.watchPosition(onPos, onGpsErr, {enableHighAccuracy: true, maximumAge: 1000, timeout: 15000});
+  // achiziția GPS e în modulul Geo (geo.js); aici doar reacționăm la fiecare fix
+  App.watchId = Geo.watch(onPos, onGpsErr);
+  if (App.watchId == null) status("Telefonul nu dă acces la GPS.");
 }
 function onGpsErr(e){ status("GPS: " + (e.code === 1 ? "acces refuzat (permite localizarea)" : "semnal slab")); }
-function onPos(p){
-  const lat = p.coords.latitude, lng = p.coords.longitude, acc = p.coords.accuracy;
-  App.pos = {lat, lng, acc, t: Date.now()};
-  if (App.heading == null && p.coords.heading != null && !isNaN(p.coords.heading)) App.heading = p.coords.heading;
+function onPos(g){
+  const lat = g.lat, lng = g.lng, acc = g.acc;
+  App.pos = {lat, lng, acc, t: g.t};
+  if (App.heading == null && g.heading != null) App.heading = g.heading;
   status(`GPS ±${Math.round(acc)} m`);
+  updateSun();
+  if (App.scanning && Net.token && Date.now() - (App._lastLoc || 0) > 25000){ App._lastLoc = Date.now(); pushLoc(true); }
+  if (App.goingToCar && App.carPos){ const dcar = SlippyMap.distMeters({lat, lng}, App.carPos); if (dcar < 30) App.reachedCar = true; if (App.reachedCar && dcar > 150){ App.carPos = null; App.goingToCar = false; App.reachedCar = false; try{ localStorage.removeItem("dj_car"); }catch(e){} if (App.map) App.map.render(); toast("🚗 Ai plecat din zonă — am ascuns mașina."); } }
   if (App.firstFix !== true){ App.firstFix = true; App.map.setView(lat, lng, 18); }
   if (App.follow) App.map.setView(lat, lng);
   if (App.scanning) recordPoint(lat, lng, acc);
-  else checkProximity(lat, lng);   // avertizează și fără scanare activă
+  // (fără avertizare „zonă deja scanată" când NU ești în mod detecție)
   if (App.returning) updateReturnGuidance(lat, lng);
+  if (App.returningHome) updateHomeGuidance(lat, lng);
   if ($("#sosActions") && $("#sosActions").style.display !== "none" && $("#panelSos").classList.contains("show")) fillSosCoords();
   App.map.render(); updateCompass();
 }
 
-function recordPoint(lat, lng, acc){
-  const s = App.session, prev = s.points[s.points.length - 1];
-  if (prev){ const d = SlippyMap.distMeters(prev, {lat, lng}); if (d < 1.2) return; s.distance += d; }
-  s.points.push({lat, lng, acc, t: Date.now()});
-  checkProximity(lat, lng);
-  if (s.points.length % 10 === 0) DB.put("sessions", s);
-}
+// (recordPoint + checkProximity → scanning.js)
 
-function checkProximity(lat, lng){
-  const hit = nearScanned(lat, lng);
-  if (hit){
-    const ck = cellKey(lat, lng);
-    const now = Date.now();
-    if (now - App.lastAlert > 4000 && !App.alertedCells.has(ck)){
-      App.lastAlert = now; App.alertedCells.add(ck);
-      setTimeout(() => App.alertedCells.delete(ck), 15000);
-      beep(620, 220); setTimeout(() => beep(620, 220), 260); vibrate([150, 80, 150]);
-      toast("⚠ Zonă deja scanată aici");
-    }
-  }
-}
+// ---------- licențiere / paywall ----------
+// Mutat în modulul license.js (PAYWALL, PRICES, can(), requirePlan(), buyPlan()…).
+// Numele rămân globale, deci apelurile din app.js merg neschimbate.
 
-// ---------- scanare ----------
-async function toggleScan(){
-  if (App.scanning){
-    App.scanning = false; const s = App.session; s.end = Date.now();
-    await DB.put("sessions", s);
-    // adaugă punctele în grila de zone scanate (pentru viitor)
-    s.points.forEach(p => addToGrid(p.lat, p.lng));
-    App.sessions.push(s); App.session = null;
-    releaseWake();
-    setScanUI(false); toast("Scanare oprită · " + fmtLen(s.distance));
-  } else {
-    if (!App.pos){ toast("Aștept semnal GPS…"); return; }
-    App.session = {id: uid(), start: Date.now(), end: null, points: [], distance: 0};
-    App.scanning = true; App.follow = true; requestWake();
-    setScanUI(true); beep(980, 120); toast("Scanare pornită");
-  }
-}
-function setScanUI(on){
-  const b = $("#btnScan"); b.classList.toggle("on", on);
-  b.querySelector(".lbl").textContent = on ? "Stop scanare" : "Start scanare";
-  b.querySelector(".ico").textContent = on ? "■" : "▶";
-  $("#recDot").style.display = on ? "block" : "none";
-}
-
-// ---------- wake lock (ține ecranul aprins în timpul scanării) ----------
-async function requestWake(){ try{ App.wakeLock = await navigator.wakeLock.request("screen"); }catch(e){} }
-function releaseWake(){ try{ App.wakeLock && App.wakeLock.release(); App.wakeLock = null; }catch(e){} }
-document.addEventListener("visibilitychange", () => { if (App.scanning && document.visibilityState === "visible" && !App.wakeLock) requestWake(); });
+// ---------- scanare → scanning.js (toggleScan, setScanUI, wake lock) ----------
 
 // ---------- găsiri ----------
-function openFindForm(){
-  if (!App.pos){ toast("Aștept semnal GPS…"); return; }
-  $("#findNote").value = ""; $("#findPhotoPrev").style.display = "none"; $("#findPhoto").value = ""; App._photo = null;
-  $("#findWhere").textContent = `aici: ${App.pos.lat.toFixed(5)}, ${App.pos.lng.toFixed(5)} · ±${Math.round(App.pos.acc)} m`;
-  show("#panelFind");
-}
-$("#findPhoto") && null;
-async function saveFind(){
-  const f = {id: uid(), lat: App.pos.lat, lng: App.pos.lng, acc: App.pos.acc, t: Date.now(),
-             note: $("#findNote").value.trim(), photo: App._photo || null, sessionId: App.session ? App.session.id : null};
-  await DB.put("finds", f); App.finds.push(f);
-  hide("#panelFind"); App.map.render(); beep(1200, 120); toast("Găsire salvată");
-}
-function photoChosen(e){
-  const file = e.target.files[0]; if (!file) return;
-  const r = new FileReader();
-  r.onload = () => { // redimensionează la max 1024px ca să nu umple memoria
-    const img = new Image();
-    img.onload = () => {
-      const max = 1024, sc = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement("canvas"); c.width = img.width * sc; c.height = img.height * sc;
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      App._photo = c.toDataURL("image/jpeg", 0.8);
-      const pv = $("#findPhotoPrev"); pv.src = App._photo; pv.style.display = "block";
-    };
-    img.src = r.result;
-  };
-  r.readAsDataURL(file);
-}
+// Mutat în modulul finds.js (openFindForm, saveFind, photoChosen, googleSearch).
 
-
-// ---------- căutare obiect pe Google ----------
-function googleSearch(note){
-  const q = (note && note.trim()) || "identificare obiect detector de metale";
-  window.open("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(q), "_blank", "noopener");
-}
-
-// ---------- busolă + navigare ----------
-function updateCompass(){
-  const panel = $("#panelNav"); if (!panel.classList.contains("show")) return;
-  const needle = $("#needle"), arrow = $("#navArrow");
-  if (App.heading != null) needle.style.transform = `rotate(${-App.heading}deg)`;
-  if (App.navTarget && App.pos){
-    const d = SlippyMap.distMeters(App.pos, App.navTarget);
-    const brg = SlippyMap.bearing(App.pos, App.navTarget);
-    const rel = App.heading != null ? brg - App.heading : brg;
-    arrow.style.transform = `rotate(${rel}deg)`;
-    $("#navDist").textContent = fmtLen(d);
-    $("#navName").textContent = App.navTarget.name || "țintă";
-    if (d < 2){ $("#navDist").textContent = "ai ajuns!"; }
-  } else { $("#navDist").textContent = "—"; $("#navName").textContent = "alege o țintă din jurnal"; }
-}
-function navigateTo(t){ App.navTarget = t; show("#panelNav"); updateCompass(); App.map.render(); }
-function enableCompass(){
-  const handler = e => {
-    let h = null;
-    if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;           // iOS
-    else if (e.absolute && e.alpha != null) h = 360 - e.alpha;                // Android (absolut)
-    else if (e.alpha != null) h = 360 - e.alpha;
-    if (h != null){ App.heading = (h + 360) % 360; updateCompass(); }
-  };
-  if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission){
-    DeviceOrientationEvent.requestPermission().then(r => { if (r === "granted") window.addEventListener("deviceorientation", handler); }).catch(() => {});
-  } else {
-    window.addEventListener("deviceorientationabsolute", handler);
-    window.addEventListener("deviceorientation", handler);
-  }
-}
+// ---------- busolă + navigare → navigation.js ----------
 
 // ---------- predicție: zone promițătoare din densitatea găsirilor ----------
 function clusterFinds(finds, radius){
@@ -225,6 +112,7 @@ function clusterFinds(finds, radius){
   return clusters;
 }
 function predict(){
+  if (!requirePlan("predict")) return;
   App.showHeat = !App.showHeat;
   $("#btnPredict").classList.toggle("on", App.showHeat);
   if (!App.showHeat){ App.predict = null; App.map.render(); return; }
@@ -247,92 +135,129 @@ function predict(){
 }
 function bearingName(b){ return ["N", "NE", "E", "SE", "S", "SV", "V", "NV"][Math.round(b / 45) % 8]; }
 
-// ---------- traseu de întoarcere (paralel, teren proaspăt) ----------
-function localFrame(lat0, lng0){
-  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
-  return {
-    toXY: (lat, lng) => ({x: (lng - lng0) * kx, y: (lat - lat0) * ky}),
-    toLL: (x, y) => ({lat: lat0 + y / ky, lng: lng0 + x / kx}),
-  };
-}
-// decimează traseul ca să fie neted, apoi îl mută lateral cu "off" metri și îl inversează
-function buildReturnPath(points, off){
-  const pts = simplify(points, 2);
-  if (pts.length < 2) return [];
-  const F = localFrame(pts[0].lat, pts[0].lng);
-  const P = pts.map(p => F.toXY(p.lat, p.lng));
-  const out = [];
-  for (let i = 0; i < P.length; i++){
-    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
-    let tx = b.x - a.x, ty = b.y - a.y; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
-    const nx = -ty, ny = tx;                       // normala la stânga sensului de mers
-    out.push(F.toLL(P[i].x + nx * off, P[i].y + ny * off));
-  }
-  return out.reverse();                            // pornește de unde ești, spre start
-}
-// Ramer–Douglas–Peucker simplu (metri)
-function simplify(points, tolM){
-  if (points.length < 3) return points.slice();
-  const F = localFrame(points[0].lat, points[0].lng);
-  const P = points.map(p => ({...F.toXY(p.lat, p.lng), o: p}));
-  const keep = new Array(P.length).fill(false); keep[0] = keep[P.length - 1] = true;
-  (function rdp(s, e){
-    let dmax = 0, idx = -1;
-    for (let i = s + 1; i < e; i++){ const d = segDist(P[i], P[s], P[e]); if (d > dmax){ dmax = d; idx = i; } }
-    if (dmax > tolM && idx > 0){ keep[idx] = true; rdp(s, idx); rdp(idx, e); }
-  })(0, P.length - 1);
-  return P.filter((_, i) => keep[i]).map(p => p.o);
-}
-function segDist(p, a, b){
-  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
-  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2; t = Math.max(0, Math.min(1, t));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-}
-// abaterea (metri) a poziției față de o linie (lista latlng) + punctul de urmărit în față
-function crossTrack(pos, path){
-  if (!path || path.length < 2) return null;
-  const F = localFrame(pos.lat, pos.lng); const q = F.toXY(pos.lat, pos.lng);
-  let best = 1e9, bi = 0, bt = 0;
-  for (let i = 0; i < path.length - 1; i++){
-    const a = F.toXY(path[i].lat, path[i].lng), b = F.toXY(path[i + 1].lat, path[i + 1].lng);
-    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
-    let t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2; t = Math.max(0, Math.min(1, t));
-    const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy));
-    if (d < best){ best = d; bi = i; bt = t; }
-  }
-  const look = Math.min(path.length - 1, bi + 1 + Math.round(bt));
-  return {dev: best, ahead: path[look], done: SlippyMap.distMeters(pos, path[path.length - 1]) < 4};
-}
-function startReturn(){
-  const src = App.scanning ? App.session.points : (App.sessions.length ? App.sessions[App.sessions.length - 1].points : null);
-  if (!src || src.length < 2){ toast("Întâi fă o scanare (traseul dus)."); return; }
-  const off = Math.min(5, +$("#offset").value);
-  App.returnPath = buildReturnPath(src, off); App.returning = true;
-  $("#btnReturn").style.display = "none"; $("#btnReturnStop").style.display = "";
-  hide("#panelNav"); App.navTarget = null;
-  $("#returnBar").classList.add("show");
-  App.map.render(); toast("Traseu de întoarcere gata. Mergi pe linia mov, la " + off + " m de traseul dus.");
-}
-function stopReturn(){
-  App.returning = false; App.returnPath = null;
-  $("#btnReturn").style.display = ""; $("#btnReturnStop").style.display = "none";
-  $("#returnBar").classList.remove("show", "ok", "off"); App.map.render();
-}
-function updateReturnGuidance(lat, lng){
-  const ct = crossTrack({lat, lng}, App.returnPath); if (!ct) return;
-  const bar = $("#returnBar");
-  bar.textContent = "↩ Întoarcere · abatere " + ct.dev.toFixed(1) + " m";
-  const over = ct.dev > 5;
-  bar.classList.toggle("off", over); bar.classList.toggle("ok", !over);
-  if (over && Date.now() - (App._retAlert || 0) > 3000){ App._retAlert = Date.now(); beep(500, 150); vibrate(120); }
-  App.navTarget = ct.ahead ? {lat: ct.ahead.lat, lng: ct.ahead.lng, name: "întoarcere"} : null;
-  if (ct.done){ toast("Ai ajuns la start. Traseu de întoarcere complet."); stopReturn(); }
-}
+// ---------- întoarcere / acasă → navigation.js ----------
 
 // ---------- desen pe hartă ----------
+// ---------- lumina zilei (apus, calcul local, fără internet) ----------
+function getSunset(date, lat, lng){
+  const rad=Math.PI/180, dayMs=86400000, J1970=2440588, J2000=2451545, J0=0.0009;
+  const lw=rad*-lng, phi=rad*lat;
+  const toJulian=d=>d.valueOf()/dayMs-0.5+J1970;
+  const fromJulian=j=>new Date((j+0.5-J1970)*dayMs);
+  const dd=toJulian(date)-J2000;
+  const n=Math.round(dd-J0-lw/(2*Math.PI));
+  const ds=J0+lw/(2*Math.PI)+n;
+  const M=rad*(357.5291+0.98560028*ds);
+  const C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M));
+  const L=M+C+rad*102.9372+Math.PI;
+  const dec=Math.asin(Math.sin(L)*Math.sin(rad*23.4397));
+  const h=-0.833*rad;
+  const cosw=(Math.sin(h)-Math.sin(phi)*Math.sin(dec))/(Math.cos(phi)*Math.cos(dec));
+  if(cosw<-1||cosw>1) return null;
+  const w=Math.acos(cosw);
+  const Jset=J2000+(J0+(w+lw)/(2*Math.PI)+n)+0.0053*Math.sin(M)-0.0069*Math.sin(2*L);
+  return fromJulian(Jset);
+}
+function updateSun(){
+  const el=document.getElementById("sun"); if(!el) return;
+  if(!App.pos){ el.style.display="none"; return; }
+  const set=getSunset(new Date(), App.pos.lat, App.pos.lng);
+  if(!set){ el.style.display="none"; return; }
+  el.style.display="";
+  const ms=set.getTime()-Date.now();
+  if(ms<=0){ el.textContent="🌙"; el.className="sun night"; return; }
+  const h=Math.floor(ms/3600000), mi=Math.floor((ms%3600000)/60000);
+  el.textContent="☀ "+(h?h+"h":"")+mi+"m";
+  el.className="sun"+(ms<45*60000?" warn":"");
+}
+function sunsetText(){
+  if(!App.pos) return "";
+  const set=getSunset(new Date(), App.pos.lat, App.pos.lng); if(!set) return "";
+  const ms=set.getTime()-Date.now();
+  const hh=String(set.getHours()).padStart(2,"0"), mm=String(set.getMinutes()).padStart(2,"0");
+  if(ms<=0) return "🌙 Soarele a apus.";
+  const h=Math.floor(ms/3600000), m=Math.floor((ms%3600000)/60000);
+  return "🌅 Apus la "+hh+":"+mm+" · mai e lumină "+(h?h+"h ":"")+m+"m";
+}
+// ---------- vremea (Open-Meteo, gratuit) ----------
+async function loadWeather(){
+  const el=document.getElementById("weatherLine"); if(!el) return;
+  if(!App.pos){ el.textContent="🌦 (poziție necunoscută)"; return; }
+  el.textContent="🌦 Vremea…";
+  try{
+    const u="https://api.open-meteo.com/v1/forecast?latitude="+App.pos.lat+"&longitude="+App.pos.lng+"&current=temperature_2m,wind_speed_10m&hourly=precipitation_probability&forecast_hours=4&timezone=auto";
+    const r=await fetch(u); const j=await r.json();
+    const t=Math.round(j.current.temperature_2m), wnd=Math.round(j.current.wind_speed_10m);
+    const arr=(j.hourly&&j.hourly.precipitation_probability)||[]; const pp=arr.length?Math.max.apply(null,arr.slice(0,4)):0;
+    el.textContent="🌡 "+t+"°C · 💨 "+wnd+" km/h · 🌧 ploaie "+pp+"% în orele următoare";
+  }catch(e){ el.textContent="🌦 (vremea indisponibilă — ai nevoie de semnal)"; }
+}
+// ---------- acoperire teren (fog of war) ----------
+function coverageStats(){
+  const n=App.grid.size; const side=111320/11000; const area=n*side*side;
+  let minLa=1/0,maxLa=-1/0,minLo=1/0,maxLo=-1/0;
+  for(const key of App.grid.keys()){ const a=key.split(":"); const la=+a[0],lo=+a[1]; if(la<minLa)minLa=la; if(la>maxLa)maxLa=la; if(lo<minLo)minLo=lo; if(lo>maxLo)maxLo=lo; }
+  const bbox=n?(maxLa-minLa+1)*(maxLo-minLo+1):0;
+  const pct=bbox?Math.round(n/bbox*100):0;
+  return {cells:n, area:area, pct:pct};
+}
+function fmtArea(m2){ return m2>=10000 ? (m2/10000).toFixed(2)+" ha" : Math.round(m2)+" m²"; }
+function drawCoverage(g){
+  const m=App.map; if(!App.grid.size) return;
+  const side=111320/11000; const mpp=metersPerPixel(m.center.lat,m.z); const px=side/mpp;
+  g.save(); g.fillStyle="rgba(60,200,120,.28)";
+  for(const key of App.grid.keys()){
+    const a=key.split(":"); const latIdx=+a[0], lngIdx=+a[1];
+    const lat=latIdx/11000; const lng=lngIdx/(11000*Math.cos(lat*Math.PI/180));
+    const q=m.latLngToScreen(lat,lng);
+    if(q.x<-px||q.x>m.w+px||q.y<-px||q.y>m.h+px) continue;
+    const sp=Math.max(2,px); g.fillRect(q.x-sp/2, q.y-sp/2, sp, sp);
+  }
+  g.restore();
+}
+// ---------- offline: descarcă dalele zonei curente ----------
+async function downloadArea(){
+  if(!App.map) return;
+  const zNow=App.map.z; const zooms=[]; for(let z=zNow; z<=Math.min(19,zNow+2); z++) zooms.push(z);
+  const urls=new Set();
+  for(const z of zooms){ const tiles=App.map.boundsTiles(z);
+    for(const t of tiles){
+      try{ urls.add(SlippyMap.SOURCES[App.map.source].url(t.x,t.y,t.z)); }catch(e){}
+      if(App.map.labels) urls.add(App.map.labels(t.x,t.y,t.z));
+      if(App.map.overlay) urls.add(App.map.overlay(t.x,t.y,t.z));
+    }
+  }
+  const list=[...urls];
+  if(!list.length){ toast("Nimic de descărcat aici."); return; }
+  if(list.length>1600){ toast("Zonă prea mare ("+list.length+" dale). Mărește harta (zoom in) și reîncearcă."); return; }
+  toast("Descarc "+list.length+" dale pentru offline…");
+  const BATCH=8;
+  for(let i=0;i<list.length;i+=BATCH){
+    await Promise.all(list.slice(i,i+BATCH).map(u=>fetch(u,{mode:"no-cors"}).then(()=>{}).catch(()=>{})));
+    status("Offline "+Math.min(list.length,i+BATCH)+"/"+list.length);
+  }
+  if(App.pos) status("GPS ±"+Math.round(App.pos.acc)+" m");
+  toast("✓ Zonă salvată offline ("+list.length+" dale). Merge fără semnal aici.");
+}
+
+function drawFriends(g){
+  if (!App.friendLocs || !App.friendLocs.length) return;
+  const m = App.map;
+  for (const f of App.friendLocs){
+    const p = m.latLngToScreen(f.lat, f.lng);
+    if (p.x < -40 || p.x > m.w + 40 || p.y < -40 || p.y > m.h + 40) continue;
+    g.save();
+    g.fillStyle = "#ff8a3c"; g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 7, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "bold 12px system-ui"; g.textAlign = "center"; g.textBaseline = "bottom";
+    g.fillText("🧑 " + f.user, p.x, p.y - 9);
+    g.restore();
+  }
+}
 function draw(g){
   const m = App.map, w = m.w, h = m.h;
   g.clearRect(0, 0, w, h);
+  if (App.showCoverage) drawCoverage(g);
   // predicție: pată de căldură pe densitatea găsirilor
   if (App.showHeat && App.finds.length){
     g.save(); g.globalCompositeOperation = "lighter";
@@ -348,10 +273,11 @@ function draw(g){
     // conturul zonelor promițătoare
     if (App.predict){ App.predict.clusters.forEach(c => { if (c.items.length < 3) return; const p = m.latLngToScreen(c.lat, c.lng); const R = c.radius / metersPerPixel(c.lat, m.z); g.strokeStyle = "rgba(255,210,60,.9)"; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = "#ffd23c"; g.font = "bold 13px system-ui"; g.fillText(c.items.length + " găsiri", p.x + 6, p.y - R - 4); }); }
   }
-  // zone scanate anterior (toate sesiunile încărcate)
-  g.strokeStyle = "rgba(120,200,255,.5)"; g.lineWidth = 10; g.lineCap = "round"; g.lineJoin = "round";
-  App.sessions.forEach(s => drawTrack(g, s.points, "rgba(90,170,240,.35)", 11));
-  // traseul sesiunii curente
+  // traseul ieșirii DESCHISE din Jurnal (altfel harta rămâne curată)
+  g.lineCap = "round"; g.lineJoin = "round";
+  const _openS = App.openSessionId ? App.sessions.find(x => x.id === App.openSessionId) : null;
+  if (_openS){ drawTrack(g, _openS.points, "rgba(90,170,240,.45)", 11); drawTrack(g, _openS.points, "rgba(90,170,240,.95)", 4); }
+  // traseul sesiunii curente (în timpul scanării)
   if (App.session) drawTrack(g, App.session.points, "rgba(46,224,127,.9)", 5);
   // traseul de întoarcere (ghid)
   if (App.returnPath && App.returnPath.length > 1){
@@ -359,15 +285,56 @@ function draw(g){
     g.setLineDash([2, 6]); drawTrack(g, App.returnPath, "rgba(255,255,255,.5)", 1); g.setLineDash([]);
     if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.fillStyle = "#d250ff"; g.beginPath(); g.arc(p.x, p.y, 6, 0, 7); g.fill(); }
   }
-  // găsiri
-  App.finds.forEach(f => {
+  // traseul spre plecare (pe la obiecte)
+  if (App.homePath && App.homePath.length > 1){
+    drawTrack(g, App.homePath, "rgba(255,180,40,.95)", 4);
+    g.setLineDash([2, 6]); drawTrack(g, App.homePath, "rgba(255,255,255,.55)", 1); g.setLineDash([]);
+    App.homePath.forEach((pt, i) => { const sp = m.latLngToScreen(pt.lat, pt.lng); g.fillStyle = (i === App.homePath.length - 1) ? "#2ee07f" : "#ffb428"; g.beginPath(); g.arc(sp.x, sp.y, 5, 0, 7); g.fill(); });
+  }
+  // mașina (marcator comutabil)
+  if (App.carPos){
+    const sp = m.latLngToScreen(App.carPos.lat, App.carPos.lng);
+    if (!(sp.x < -30 || sp.x > w + 30 || sp.y < -30 || sp.y > h + 30)){
+      g.save(); g.font = "22px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(sp.x, sp.y, 15, 0, 7); g.fill();
+      g.fillText("🚗", sp.x, sp.y); g.restore();
+    }
+  }
+  // opriri (prospecție / pauză) — doar din ieșirea deschisă + scanarea curentă
+  App._stopHit = [];
+  const allStops = [];
+  if (_openS && _openS.stops) _openS.stops.forEach(st => allStops.push(st));
+  if (App.session && App.session !== _openS && App.session.stops) App.session.stops.forEach(st => allStops.push(st));
+  allStops.forEach(st => {
+    const p = m.latLngToScreen(st.lat, st.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
+    const pause = st.kind === "pauza";
+    g.save();
+    g.fillStyle = pause ? "rgba(255,90,90,.92)" : "rgba(255,170,40,.92)";
+    g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 10, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "11px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(pause ? "⏸" : "⏱", p.x, p.y + 0.5);
+    g.restore();
+    App._stopHit.push({ x: p.x, y: p.y, r: 14, st });
+  });
+  // găsiri (apasă → poză + detalii) — doar din ieșirea deschisă + scanarea curentă
+  App._findHit = [];
+  const _actIds = new Set();
+  if (_openS) _actIds.add(_openS.id);
+  if (App.session) _actIds.add(App.session.id);
+  const _visFinds = App.finds.filter(f => _actIds.has(f.sessionId));
+  _visFinds.forEach(f => {
     const p = m.latLngToScreen(f.lat, f.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
     g.fillStyle = "#ffcf33"; g.strokeStyle = "#5a4a00"; g.lineWidth = 2;
     g.beginPath(); g.arc(p.x, p.y - 10, 7, 0, 7); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x, p.y + 4); g.lineTo(p.x + 6, p.y - 6); g.closePath(); g.fill(); g.stroke();
+    if (f.photo){ g.fillStyle = "#1a1a1a"; g.font = "9px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("📷", p.x, p.y - 10); }
+    App._findHit.push({ x: p.x, y: p.y - 8, r: 14, f });
   });
   // ținta de navigare
   if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.strokeStyle = "#ff4d6d"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 10, 12, 0, 7); g.stroke(); }
+  drawFriends(g);
+  drawResearch(g);
   // poziția curentă
   if (App.pos){
     const p = m.latLngToScreen(App.pos.lat, App.pos.lng);
@@ -397,30 +364,168 @@ function openJournal(){
   $("#statDist").textContent = fmtLen(totDist);
   $("#statTime").textContent = fmtDur(totTime);
   $("#statSess").textContent = App.sessions.length;
+  $("#statSwings").textContent = "~" + Math.round(totDist * 2);
+  $("#statEnergy").textContent = "~" + Math.round(4.5 * 80 * (totTime / 3600000));
+  const _cov = coverageStats(); if ($("#statCover")) $("#statCover").textContent = fmtArea(_cov.area);
+  if (document.getElementById("covNote")) document.getElementById("covNote").textContent = _cov.cells ? ("Acoperire: ~" + _cov.pct + "% din zona ta de lucru. Afișează-o pe hartă din Straturi (🟩).") : "";
+  if (document.getElementById("sunsetLine")) document.getElementById("sunsetLine").textContent = sunsetText();
+  loadWeather();
   const list = $("#findList"); list.innerHTML = "";
   [...App.finds].sort((a, b) => b.t - a.t).forEach(f => {
     const el = document.createElement("div"); el.className = "findItem";
-    el.innerHTML = `${f.photo ? `<img src="${f.photo}">` : `<div class="noimg">🔎</div>`}
+    el.innerHTML = `${f.photo ? `<img class="zoomable" src="${f.photo}">` : `<div class="noimg">🔎</div>`}
       <div class="fi"><b>${esc(f.note || "Fără notă")}</b>
       <div class="small">${new Date(f.t).toLocaleString()} · ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}</div></div>
-      <div class="fa"><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
+      <div class="fa"><button class="snd" title="Trimite unui prieten">📤</button><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
     el.querySelector(".gg").onclick = () => googleSearch(f.note);
+    el.querySelector(".snd").onclick = () => openSend(f);
     el.querySelector(".goto").onclick = () => { navigateTo({lat: f.lat, lng: f.lng, name: f.note || "găsire"}); hide("#panelJournal"); App.map.setView(f.lat, f.lng); };
     el.querySelector(".del").onclick = async () => { if (confirm("Ștergi găsirea?")){ await DB.del("finds", f.id); App.finds = App.finds.filter(x => x.id !== f.id); openJournal(); App.map.render(); } };
     list.appendChild(el);
   });
+  renderSessList();
   show("#panelJournal");
+}
+function renderSessList(){
+  const ls = $("#sessList"); if (!ls) return;
+  const sess = [...App.sessions].sort((a, b) => (b.start || 0) - (a.start || 0));
+  if (!sess.length){ ls.innerHTML = "<div class='small' style='opacity:.7;margin:4px 2px'>(nicio ieșire încă — pornește o scanare)</div>"; return; }
+  ls.innerHTML = sess.map(s => {
+    const nf = App.finds.filter(f => f.sessionId === s.id).length;
+    const ns = (s.stops || []).length;
+    const d1 = s.start ? new Date(s.start) : null;
+    const dur = (s.end && s.start) ? fmtDur(s.end - s.start) : "";
+    const when = d1 ? d1.toLocaleDateString("ro-RO", {day:"numeric",month:"short"}) + ", " + d1.toLocaleTimeString("ro-RO", {hour:"2-digit",minute:"2-digit"}) : "ieșire";
+    const endt = s.end ? " → " + new Date(s.end).toLocaleTimeString("ro-RO", {hour:"2-digit",minute:"2-digit"}) : "";
+    const open = App.openSessionId === s.id;
+    return `<div class="sessItem${open ? " open" : ""}" data-sid="${esc(s.id)}">
+      <div class="si"><b>${esc(when)}${esc(endt)}</b>${s.imported ? ' <span class="tag">primit</span>' : ''}
+      <div class="small">${fmtLen(s.distance || 0)}${dur ? " · " + dur : ""} · ${nf} găsiri · ${ns} opriri</div></div>
+      <div class="sa"><button class="sopen">${open ? "✓ pe hartă" : "🗺 Deschide"}</button><button class="sdel" title="Șterge ieșirea">✕</button></div>
+    </div>`;
+  }).join("");
+  ls.querySelectorAll("[data-sid]").forEach(row => {
+    const sid = row.dataset.sid;
+    row.querySelector(".sopen").onclick = () => openSessionOnMap(sid);
+    row.querySelector(".sdel").onclick = () => deleteSession(sid);
+  });
+}
+function openSessionOnMap(sid){
+  const s = App.sessions.find(x => x.id === sid); if (!s) return;
+  App.openSessionId = sid; App.follow = false;
+  hide("#panelJournal");
+  updateTrackBar();
+  // centrează pe traseu (sau pe prima găsire / oprire)
+  let c = null;
+  if (s.points && s.points.length) c = s.points[Math.floor(s.points.length / 2)];
+  else { const f = App.finds.find(x => x.sessionId === sid); if (f) c = f; else if ((s.stops || [])[0]) c = s.stops[0]; }
+  if (c) App.map.setView(c.lat, c.lng, Math.max(App.map.z, 16));
+  App.map.render();
+  toast("Ieșire deschisă pe hartă. Apasă pe obiecte pentru poză și detalii.");
+}
+function closeTrackView(){ App.openSessionId = null; updateTrackBar(); App.map.render(); }
+function updateTrackBar(){
+  const bar = $("#trackBar"); if (!bar) return;
+  const s = App.openSessionId ? App.sessions.find(x => x.id === App.openSessionId) : null;
+  if (!s){ bar.style.display = "none"; return; }
+  const when = s.start ? new Date(s.start).toLocaleDateString("ro-RO", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "ieșire";
+  const t = $("#trackBarText"); if (t) t.textContent = "👁 Ieșirea din " + when;
+  bar.style.display = "flex";
+}
+async function deleteSession(sid){
+  const s = App.sessions.find(x => x.id === sid); if (!s) return;
+  if (!confirm("Ștergi această ieșire și găsirile ei?")) return;
+  const kids = App.finds.filter(f => f.sessionId === sid);
+  for (const f of kids){ try{ await DB.del("finds", f.id); }catch(e){} }
+  App.finds = App.finds.filter(f => f.sessionId !== sid);
+  try{ await DB.del("sessions", sid); }catch(e){}
+  App.sessions = App.sessions.filter(x => x.id !== sid);
+  if (App.openSessionId === sid) closeTrackView();
+  openJournal();
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-function exportGPX(){
-  let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Detector Maps">\n`;
-  App.finds.forEach(f => { g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time></wpt>\n`; });
-  App.sessions.forEach((s, i) => { g += `  <trk><name>Scanare ${i + 1}</name><trkseg>\n`;
-    s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
-    g += `  </trkseg></trk>\n`; });
-  g += `</gpx>`;
-  download("detector.gpx", g, "application/gpx+xml");
+function collectStops(){ const a = []; App.sessions.forEach(s => (s.stops || []).forEach(x => a.push(x))); if (App.session && App.session.stops) App.session.stops.forEach(x => a.push(x)); return a; }
+function buildGPX(){ return Geo.buildGPX(App.finds, App.sessions, collectStops()); }
+function exportGPX(){ download("remaps.gpx", buildGPX(), "application/gpx+xml"); }
+// micșorează o poză (dataURL) pentru trimitere, ca traseul să nu fie prea mare
+function smallPhoto(dataURL, maxPx, q){
+  return new Promise(res => {
+    if (!dataURL){ res(null); return; }
+    const img = new Image();
+    img.onload = () => {
+      try{
+        const sc = Math.min(1, (maxPx || 720) / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL("image/jpeg", q || 0.6));
+      }catch(e){ res(dataURL); }
+    };
+    img.onerror = () => res(dataURL);
+    img.src = dataURL;
+  });
+}
+// GPX pentru TRIMITERE: pozele incluse, dar micșorate (ca prietenul să le vadă).
+// Adaptează mărimea după câte poze sunt și, dacă tot depășește 2MB, renunță la poze.
+async function buildGPXForSend(){
+  const stops = collectStops();
+  const nPhoto = App.finds.filter(f => f.photo).length;
+  const maxPx = nPhoto > 12 ? 480 : (nPhoto > 6 ? 600 : 720);
+  const q = nPhoto > 12 ? 0.5 : 0.6;
+  const finds = [];
+  for (const f of App.finds){
+    finds.push({ lat: f.lat, lng: f.lng, note: f.note, t: f.t,
+      photo: f.photo ? await smallPhoto(f.photo, maxPx, q) : null,
+      detail: f.detail || "" });
+  }
+  let gpx = Geo.buildGPX(finds, App.sessions, stops);
+  if (gpx.length > 1900000){ // prea mare: trimite fără poze
+    const noPhoto = finds.map(f => ({ ...f, photo: null }));
+    gpx = Geo.buildGPX(noPhoto, App.sessions, stops);
+    toast("Pozele sunt prea multe/mari — trimit traseul fără poze.");
+  }
+  return gpx;
+}
+async function shareTrack(){
+  const gpx = buildGPX();
+  if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
+  try{
+    const file = new File([gpx], "traseu-remaps.gpx", {type: "application/gpx+xml"});
+    if (navigator.canShare && navigator.canShare({files: [file]})){
+      await navigator.share({files: [file], title: "Traseu Remaps", text: "Traseu Remaps — deschide-l în aplicație și importă-l."});
+      return;
+    }
+  }catch(e){ if (String(e).includes("AbortError")) return; }
+  download("traseu-remaps.gpx", gpx, "application/gpx+xml");
+  toast("Traseu salvat ca fișier. Trimite-l pe WhatsApp/mail.");
+}
+async function importTrack(e){
+  const f = e.target.files[0]; if (!f) return;
+  await importTrackText(await f.text());
+  e.target.value = "";
+}
+async function importTrackText(text){
+  try{
+    const parsed = Geo.parseGPX(text);
+    const pts = parsed.points;
+    const stops = parsed.stops || [];
+    const wpts = parsed.waypoints.map(w => ({id: uid(), lat: w.lat, lng: w.lng, t: Date.now(), note: (w.name || "primit") + " (primit)", photo: w.photo || null, detail: w.detail || "", imported: true}));
+    if (!pts.length && !wpts.length && !stops.length){ toast("Fișierul nu conține traseu."); return; }
+    let dist = Geo.pathLength(pts);
+    // o ieșire primită: traseu + găsiri + opriri, toate legate de aceeași sesiune
+    const sid = uid();
+    const sess = { id: sid, start: pts.length ? pts[0].t : Date.now(), end: pts.length ? pts[pts.length - 1].t : Date.now(), points: pts, distance: dist, imported: true, stops };
+    await DB.put("sessions", sess); App.sessions.push(sess);
+    pts.forEach(pp => addToGrid(pp.lat, pp.lng));
+    for (const w of wpts){ w.sessionId = sid; await DB.put("finds", w); App.finds.push(w); }
+    App.openSessionId = sid; updateTrackBar();   // deschide ieșirea primită pe hartă
+    App.follow = false;
+    if (pts.length) App.map.setView(pts[Math.floor(pts.length / 2)].lat, pts[Math.floor(pts.length / 2)].lng, 16);
+    else if (wpts.length) App.map.setView(wpts[0].lat, wpts[0].lng, 16);
+    App.map.render();
+    hide("#panelJournal");
+    toast("Ieșire importată: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : "") + (stops.length ? ", " + stops.length + " opriri" : ""));
+  }catch(err){ toast("Nu pot citi fișierul (format necunoscut)."); }
 }
 function exportCSV(){
   let c = "data,lat,lng,precizie_m,nota\n";
@@ -527,75 +632,515 @@ function premRender(){
   note.textContent = expired ? "Pentru reactivare va fi nevoie de o licență (se stabilește la lansare)." : "";
 }
 function premSelect(id){
-  if (!id){ Prem.active = null; App.map.setOverlay(null); premRender(); return; }
+  if (!id){ Prem.active = null; App.map.setOverlay(null); overlayBarVis(false); premRender(); return; }
   if (premLeftMs() <= 0){ toast("Perioada premium a expirat."); return; }
   Prem.active = id;
   // un singur strat suprapus: oprește harta istorică
-  document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === ""));
+  document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+  { const _off = document.querySelector("#histCountry [data-histoff]"); if (_off) _off.classList.add("on"); }
   $("#histNote") && ($("#histNote").textContent = "");
   const base = premBase(), tok = Prem.token;
   App.map.setOverlay((x, y, z) => `${base}/t/${id}/${z}/${x}/${y}.png?k=${encodeURIComponent(tok)}`);
-  App.map.setOverlayOpacity(+$("#histOp").value);
+  overlayBarVis(true); syncBlend();
   premRender(); hide("#panelLayers");
   toast("Hartă premium activată: " + ((Prem.maps.find(m => m.id === id) || {}).name || id));
 }
+
+// ---------- bara de suprapunere (transparenta sus) ----------
+function setBlend(v){
+  App.map.setOverlayOpacity(v);
+  const b=document.getElementById("blend"), h=document.getElementById("histOp");
+  if(b) b.value=v; if(h) h.value=v;
+  const pct=Math.round(v*100)+"%";
+  const bl=document.getElementById("blV"), ov=document.getElementById("opV");
+  if(bl) bl.textContent=pct; if(ov) ov.textContent=pct;
+}
+function syncBlend(){ const h=document.getElementById("histOp"); setBlend(h?+h.value:0.6); }
+function overlayBarVis(on){
+  const el=document.getElementById("blendBar"); if(el) el.classList.toggle("show", !!on);
+  document.body.classList.toggle("ovon", !!on); // coboară butoanele din stânga cât e bara deschisă
+  if(!on){ if(App.map) App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
+}
+// poziția + mărimea unei foi-imagine, salvate per foaie (rămân la reîncărcare)
+function sheetCfgKey(s){ return "rm_sheet_" + (s && s.name ? s.name : "") + "_v" + ((s && s.ver) || 1); }
+function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; localStorage.setItem(sheetCfgKey(s), JSON.stringify({scale:App.map.imgScale, rot:App.map.imgRot, e:App.map.overlayOff.e, so:App.map.overlayOff.s})); }catch(e){} }
+function loadSheetCfg(s){ try{ return JSON.parse(localStorage.getItem(sheetCfgKey(s)) || "null"); }catch(e){ return null; } }
+function updateScaleReadout(){ const el=document.getElementById("ovScaleV"); if(el) el.textContent = Math.round(((App.map&&App.map.imgScale)||1)*100) + "%"; }
+
+// ---------- Aliniere din 2 puncte (scară + rotație + poziție dintr-un singur pas) ----------
+const Align2 = { on:false, step:0, pts:[] };
+function geoToLocalM(lat, lng, lat0, lng0){ const mlng = 111320*Math.cos(lat0*Math.PI/180); return { x:(lng-lng0)*mlng, y:(lat-lat0)*110574 }; }
+function showAlignBanner(t){ const b=document.getElementById("alignBanner"); if(!b) return; const tx=document.getElementById("alignText"); if(tx) tx.textContent=t; b.style.display="flex"; }
+function hideAlignBanner(){ const b=document.getElementById("alignBanner"); if(b) b.style.display="none"; }
+function align2Cancel(){ Align2.on=false; Align2.step=0; Align2.pts=[]; hideAlignBanner(); }
+function align2Start(){
+  if (!App.map.imgOverlay){ toast("Alege întâi o hartă veche (ex. Potlogi 1864)."); return; }
+  if (App.map.alignMode){ App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
+  Align2.on=true; Align2.step=1; Align2.pts=[]; align2Prompt();
+}
+function align2Prompt(){
+  const m = {1:"Pas 1/4: atinge un reper pe harta VECHE (sat, răscruce).",
+             2:"Pas 2/4: atinge ACELAȘI loc în realitate (poți muta harta întâi).",
+             3:"Pas 3/4: al DOILEA reper pe harta veche.",
+             4:"Pas 4/4: același al doilea reper în realitate."};
+  showAlignBanner(m[Align2.step]||"");
+}
+function align2Tap(latlng){
+  if (!Align2.on || !latlng) return;
+  Align2.pts.push({lat:latlng.lat, lng:latlng.lng});
+  if (Align2.pts.length < 4){ Align2.step = Align2.pts.length+1; align2Prompt(); return; }
+  align2Apply();
+}
+function align2Apply(){
+  const o=App.map.imgOverlay; if(!o){ align2Cancel(); return; }
+  const G1o=Align2.pts[0], G1t=Align2.pts[1], G2o=Align2.pts[2], G2t=Align2.pts[3];
+  const lat0=(o.n+o.s)/2, lng0=(o.e+o.w)/2;
+  const a=geoToLocalM(G1o.lat,G1o.lng,lat0,lng0), b=geoToLocalM(G2o.lat,G2o.lng,lat0,lng0);
+  const A=geoToLocalM(G1t.lat,G1t.lng,lat0,lng0), Bt=geoToLocalM(G2t.lat,G2t.lng,lat0,lng0);
+  const dox=b.x-a.x, doy=b.y-a.y, dtx=Bt.x-A.x, dty=Bt.y-A.y;
+  const lenO=Math.hypot(dox,doy);
+  if (lenO < 1){ toast("Reperele de pe harta veche sunt prea apropiate — reîncearcă."); align2Cancel(); return; }
+  const r=Math.hypot(dtx,dty)/lenO, phi=Math.atan2(dty,dtx)-Math.atan2(doy,dox);
+  const s0=App.map.imgScale||1, th0=App.map.imgRot||0, off0=App.map.overlayOff;
+  const d0x=off0.e, d0y=-off0.s, vx=a.x-d0x, vy=a.y-d0y;
+  const rx=r*(Math.cos(phi)*vx-Math.sin(phi)*vy), ry=r*(Math.sin(phi)*vx+Math.cos(phi)*vy);
+  const g1x=rx+d0x, g1y=ry+d0y, ddx=A.x-g1x, ddy=A.y-g1y;
+  App.map.imgScale = s0*r;
+  App.map.imgRot = th0 - phi*180/Math.PI;
+  App.map.overlayOff = { e: d0x+ddx, s: -(d0y+ddy) };
+  App.map.render(); updateScaleReadout(); saveSheetCfg();
+  align2Cancel();
+  toast("Aliniat din 2 puncte. Reglaj fin din ⊖⊕ / ↺↻ / Mută dacă mai e nevoie.");
+}
+
+// ---------- Cercetare istorică cu AI (surse deschise + Workers AI) ----------
+function resColor(score){ return score >= 70 ? "#2ee07f" : score >= 45 ? "#ffd23c" : "#ff784e"; }
+async function runResearch(){
+  if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
+  const desc = ($("#resDesc").value || "").trim();
+  const m = App.map;
+  const c1 = m.screenToLatLng(0, 0), c2 = m.screenToLatLng(m.w, m.h);
+  const bbox = { n: Math.max(c1.lat, c2.lat), s: Math.min(c1.lat, c2.lat), w: Math.min(c1.lng, c2.lng), e: Math.max(c1.lng, c2.lng) };
+  const st = $("#resStatus"); const btn = $("#btnResRun");
+  st.textContent = "Caut situri și evaluez cu AI… (10–25s)"; $("#resList").innerHTML = "";
+  if (btn) btn.disabled = true;
+  try{
+    const r = await api("/research", "POST", { description: desc, bbox });
+    App.research = (r.results || []).map((x, i) => Object.assign({}, x, { idx: i }));
+    renderResearchList(r);
+    App.map.render();
+    if ($("#resRelief") && $("#resRelief").checked && !App.relief && $("#btnRelief")) $("#btnRelief").click();
+    st.textContent = App.research.length
+      ? (App.research.length + " rezultate (după relevanță)" + (r.hasAI === false ? " — AI indisponibil, scor neutru" : ""))
+      : (r.note || "Niciun rezultat în zona asta. Încearcă altă zonă.");
+  }catch(e){ st.textContent = "Eroare: " + (e.message || "încearcă din nou."); }
+  if (btn) btn.disabled = false;
+}
+function renderResearchList(r){
+  const ls = $("#resList"); if (!ls) return;
+  if (!App.research || !App.research.length){ ls.innerHTML = ""; return; }
+  ls.innerHTML = App.research.map(x => `<div class="resitem">
+    <div class="resh"><span class="resdot" style="background:${resColor(x.score)}"></span><b>${esc(x.name)}</b><span class="ressc">${x.score}</span></div>
+    <div class="small">${esc(x.type || "")} · ${esc(x.src || "")}</div>
+    ${x.context ? `<div class="small resctx">${esc(x.context)}</div>` : ""}
+    <button class="ghost resgo" data-go="${x.idx}">📍 Du-mă acolo</button>
+  </div>`).join("");
+  ls.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const x = App.research[+b.dataset.go]; if (x){ hide("#panelResearch"); App.follow = false; App.map.setView(x.lat, x.lng, Math.max(App.map.z, 15)); showResPopup(x); } });
+}
+function showResPopup(x){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body) return;
+  body.innerHTML = `<div class="resh"><span class="resdot" style="background:${resColor(x.score)}"></span><b>${esc(x.name)}</b> <span class="ressc">${x.score}</span></div>
+    <div class="small">${esc(x.type || "")} · ${esc(x.src || "")} · ${x.lat.toFixed(5)}, ${x.lng.toFixed(5)}</div>
+    ${x.context ? `<div class="small" style="margin-top:4px">${esc(x.context)}</div>` : ""}
+    <div style="margin-top:6px"><a class="lnk" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(x.name + " istorie")}">Caută pe Google</a></div>`;
+  pop.style.display = "block";
+}
+function hideResPopup(){ const p = $("#resPopup"); if (p) p.style.display = "none"; }
+function showFindPopup(f){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body || !f) return;
+  const when = f.t ? new Date(f.t).toLocaleString() : "";
+  const note = (f.note || "obiect").replace(/\s*\(primit\)\s*$/, "");
+  body.innerHTML = `<div class="resh"><b>${esc(note)}</b></div>
+    <div class="small">${when ? when + " · " : ""}${(+f.lat).toFixed(5)}, ${(+f.lng).toFixed(5)}${f.imported ? " · primit" : ""}</div>
+    ${f.detail ? `<div class="small" style="margin-top:4px">${esc(f.detail)}</div>` : ""}
+    ${f.photo
+      ? `<img class="zoomable" src="${f.photo}" style="margin-top:8px;max-width:100%;max-height:46vh;border-radius:6px;display:block">
+         <div class="small" style="margin-top:4px;opacity:.7">apasă pe poză pentru mărire</div>`
+      : `<div class="small" style="margin-top:8px;opacity:.7">(fără poză)</div>`}`;
+  pop.style.display = "block";
+}
+function showStopPopup(st){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body || !st) return;
+  const pause = st.kind === "pauza";
+  const secs = Math.round((st.dur || 0) / 1000);
+  const dur = secs < 90 ? secs + " secunde" : Math.round(secs / 60) + " minute";
+  body.innerHTML = `<div class="resh"><b>${pause ? "⏸ Pauză" : "⏱ Prospecție"}</b></div>
+    <div class="small">Ai stat aici ~${dur}.</div>
+    <div class="small" style="margin-top:4px">${pause ? "Pauză (peste 5 min pe loc)." : "Zonă căutată atent (peste 30 sec pe loc)."}</div>
+    <div class="small" style="margin-top:4px">${(+st.lat).toFixed(5)}, ${(+st.lng).toFixed(5)}</div>`;
+  pop.style.display = "block";
+}
+function drawResearch(g){
+  const m = App.map, w = m.w, h = m.h; App._resHit = [];
+  if (!App.research || !App.research.length) return;
+  App.research.forEach(x => {
+    const p = m.latLngToScreen(x.lat, x.lng); if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) return;
+    const col = resColor(x.score);
+    g.save();
+    g.fillStyle = col; g.strokeStyle = "#111"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y - 14, 10, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(p.x - 7, p.y - 9); g.lineTo(p.x, p.y + 3); g.lineTo(p.x + 7, p.y - 9); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = "#111"; g.font = "bold 10px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(x.score), p.x, p.y - 14);
+    g.restore();
+    App._resHit.push({ x: p.x, y: p.y - 14, r: 16, idx: x.idx });
+  });
+}
+
+// ---------- Versiune + istoric modificări ----------
+const APP_VER = "1.0";
+const CHANGELOG = [
+  { v: "1.0", date: "2026-12-04", notes: [
+    "Lansare inițială Remaps.",
+    "Hărți istorice Charta României Meridionale 1864 (Potlogi + zona Munteniei/Olteniei), cu scară precisă citită de pe riglă.",
+    "Reglaj per foaie: mărime (⊖⊕), rotație (↺↻), mutare (Mută) și aliniere automată din 2 puncte — totul se salvează.",
+    "Buton „Harta 1864 — toată zona”: toate foile odată, cu încărcare doar a zonei vizibile.",
+    "Strat situri arheologice CIMEC/RAN (Patrimoniul Cultural Național) — ca să le vezi și să le eviți.",
+    "Cercetare istorică cu AI: situri reale (Wikidata) evaluate și sortate după relevanță, cu context.",
+    "Relief (umbre de teren ESRI), hărți eHarta, hartă/satelit/teren.",
+    "Urmărire traseu, zone deja scanate, găsiri cu poză, busolă + revenire la mașină, jurnal + statistici.",
+    "Cont + prieteni: trimis obiecte și trasee, locație live, SOS.",
+    "Backup/restaurare pe alt telefon + secțiunea Despre."
+  ] }
+];
+function renderChangelog(){
+  const el = document.getElementById("changelog"); if (!el) return;
+  el.innerHTML = CHANGELOG.map(c => `<div class="clog"><b>Versiunea ${esc(c.v)}</b> <span class="small">· ${esc(c.date)}</span><ul class="cloglist">${c.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("");
+}
+async function backupExport(){
+  try{
+    const data = { app:"remaps", ver:APP_VER, exported:Date.now(), local:{}, db:{} };
+    for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if (/^(dj_|rm_|prem$)/.test(k)) data.local[k]=localStorage.getItem(k); }
+    data.db.sessions = await DB.all("sessions");
+    data.db.finds = await DB.all("finds");
+    const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "remaps-backup-" + new Date().toISOString().slice(0,10) + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    const n = (data.db.finds||[]).length, t = (data.db.sessions||[]).length;
+    if ($("#backupNote")) $("#backupNote").textContent = "Backup salvat: " + n + " găsiri, " + t + " trasee. Păstrează fișierul; conține și datele de cont.";
+    toast("Backup salvat în fișier.");
+  }catch(e){ toast("Nu am putut face backup."); }
+}
+function backupImportPick(){ const f=$("#backupFile"); if (f){ f.value=""; f.click(); } }
+async function backupImportFile(e){
+  const file = e.target.files && e.target.files[0]; if (!file) return;
+  try{
+    const data = JSON.parse(await file.text());
+    if (!data || data.app !== "remaps"){ toast("Fișier backup nevalid."); return; }
+    if (!confirm("Încarc datele din backup pe acest telefon? Se adaugă peste ce ai acum.")) return;
+    if (data.local){ for (const k in data.local){ try{ localStorage.setItem(k, data.local[k]); }catch(_){} } }
+    if (data.db){ for (const s of (data.db.sessions||[])){ try{ await DB.put("sessions", s); }catch(_){} } for (const fd of (data.db.finds||[])){ try{ await DB.put("finds", fd); }catch(_){} } }
+    toast("Backup încărcat. Repornesc aplicația…");
+    setTimeout(()=>location.reload(), 1200);
+  }catch(err){ toast("Nu am putut citi fișierul de backup."); }
+}
+function openSuggest(){ try{ location.href = "mailto:florinree@yahoo.co.uk?subject=" + encodeURIComponent("Remaps - sugestie") + "&body=" + encodeURIComponent("Scrie aici sugestia ta:\n\n"); }catch(e){} }
+
+// ========== cont + prieteni + mesaje ==========
+// Mutat în modulul social.js (Net, api, prieteni, inbox, mesaje, trimitere, pollFriendLocs).
+
+// ===== Țări + hărți pe țară (aplicație europeană) =====
+const EU_COUNTRIES = [["RO","România"],["MD","R. Moldova"],["UA","Ucraina"],["BG","Bulgaria"],["HU","Ungaria"],["AT","Austria"],["SI","Slovenia"],["HR","Croația"],["IT","Italia"],["ES","Spania"],["FR","Franța"]];
+const _EH = "https://services.geo-spatial.org/geoserver/eharta/gwc/service/wmts/rest/";
+const _EHZ = "/raster/EPSG:900913/EPSG:900913:{z}/{y}/{x}?format=image/jpeg";
+// 1-2 hărți istorice gratuite per țară (se completează pe măsură ce confirmăm surse)
+const _AUSb = { name: "Austriacă 1:200k (zona graniței RO)", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta · parțial" };
+const _SOVb = { name: "Sovietică 1:50k (zona graniței RO)", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta · parțial" };
+const COUNTRY_MAPS = {
+  RO: [
+    { name: "Planuri Tragere 1:20k", url: _EH + "mozaic_planuri_tragere_20k" + _EHZ, src: "eHarta" },
+    { name: "Austriacă 1:200k", url: _EH + "mozaic_austrian_200k" + _EHZ, src: "eHarta" },
+    { name: "Sovietică 1:50k", url: _EH + "mozaic_soviet_50k" + _EHZ, src: "eHarta" },
+    { name: "Karte von Siebenbürgen (Transilv.)", url: _EH + "misc_karte_von_siebenburgen" + _EHZ, src: "eHarta" }
+  ],
+  // țări vecine: hărțile eHarta se întind peste graniță (acoperire doar lângă granița cu România)
+  BG: [ _AUSb, _SOVb ],
+  HU: [ _AUSb, _SOVb ],
+  MD: [ _AUSb, _SOVb ],
+  RS: [ _AUSb, _SOVb ],
+  UA: [ _AUSb, _SOVb ]
+};
+// LA LANSAREA CU PLATĂ: aici adăugăm hărțile detaliate Arcanum (cu licență plătită).
+// (Nakarte sovietică 1:500k a fost scoasă: acoperea doar zone ex-URSS, nu Europa/România.)
+// hărți private, vizibile DOAR pentru contul florinree (eHarta, gratuite)
+const OWNER_PRESETS = [
+  { name: "Sovietică 1:100k", url: _EH + "mozaic_soviet100k" + _EHZ, src: "eHarta" },
+  { name: "Sovietică 1:200k", url: _EH + "mozaic_soviet_200k" + _EHZ, src: "eHarta" }
+];
+// foi scanate georeferențiate ca IMAGINE (Charta României Meridionale 1864) — doar contul florinree.
+// se așază pe colțurile geografice; poziția fină se face din butonul „Mută".
+const OWNER_SHEETS = [
+  // Charta României Meridionale 1864 (Szathmári). Limite pe grila foilor (Columna=E, Seria=S),
+  // calibrate pe Potlogi (~140%), păstrând proporția fiecărei foi. Numele sunt provizorii — se schimbă ușor.
+  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.65723, s: 44.41235, w: 25.42519, e: 25.94359, ver: 3 },
+  { name: "Târgu Jiu 1864", src: "maps/ro/ch1864_03-04.jpg", n: 45.14455, s: 44.90455, w: 22.83319, e: 23.35159, ver: 2 },
+  { name: "Craiova 1864", src: "maps/ro/ch1864_04-07.jpg", n: 44.41724, s: 44.16258, w: 23.35159, e: 23.86999, ver: 2 },
+  { name: "Băilești 1864", src: "maps/ro/ch1864_04-08.jpg", n: 44.17629, s: 43.91377, w: 23.35159, e: 23.86999, ver: 2 },
+  { name: "Balș 1864", src: "maps/ro/ch1864_05-07.jpg", n: 44.41864, s: 44.16118, w: 23.86999, e: 24.38839, ver: 2 },
+  { name: "Caracal 1864", src: "maps/ro/ch1864_05-08.jpg", n: 44.17315, s: 43.91691, w: 23.86999, e: 24.38839, ver: 2 },
+  { name: "Pitești 1864", src: "maps/ro/ch1864_06-05.jpg", n: 44.90697, s: 44.65237, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Corabia 1864", src: "maps/ro/ch1864_06-08.jpg", n: 44.17484, s: 43.91522, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Turnu Măgurele 1864", src: "maps/ro/ch1864_06-09.jpg", n: 43.92715, s: 43.67315, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Găești 1864", src: "maps/ro/ch1864_07-05.jpg", n: 44.90654, s: 44.6528, w: 24.90679, e: 25.42519, ver: 2 },
+  { name: "Costești 1864", src: "maps/ro/ch1864_07-06.jpg", n: 44.66263, s: 44.40695, w: 24.90679, e: 25.42519, ver: 2 },
+  { name: "Târgoviște 1864", src: "maps/ro/ch1864_08-05.jpg", n: 44.90671, s: 44.65263, w: 25.42519, e: 25.94359, ver: 2 },
+  { name: "Ploiești 1864", src: "maps/ro/ch1864_ploiesti.jpg", n: 44.90018, s: 44.65916, w: 25.94359, e: 26.46199, ver: 2 }
+];
+function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
+function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
 
 // ---------- pornire ----------
 async function main(){
   await DB.open();
   App.sessions = (await DB.all("sessions")).filter(s => s.end);
   App.finds = await DB.all("finds");
+  try{ App.start = JSON.parse(localStorage.getItem("rm_start") || "null"); }catch(e){}
+  try{ App.carPos = JSON.parse(localStorage.getItem("dj_car") || "null"); }catch(e){}
   App.sessions.forEach(s => s.points.forEach(p => addToGrid(p.lat, p.lng)));
   App.map = SlippyMap.create($("#map"));
   App.map.onDraw(draw);
   App.map.on("move", () => { App.follow = false; });
-  App.map.on("tap", e => { /* rezervat: adăugare manuală */ });
+  App.map.on("tap", e => {
+    if (Align2.on){ align2Tap(e.latlng); return; }
+    // găsiri (poză + detalii) — prioritate la atingere
+    if (App._findHit && App._findHit.length){
+      const hit = App._findHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 8);
+      if (hit){ showFindPopup(hit.f); return; }
+    }
+    // opriri pe traseu (prospecție / pauză)
+    if (App._stopHit && App._stopHit.length){
+      const hit = App._stopHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 8);
+      if (hit){ showStopPopup(hit.st); return; }
+    }
+    if (App._resHit && App._resHit.length){
+      const hit = App._resHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 6);
+      if (hit){ const x = (App.research || []).find(r => r.idx === hit.idx); if (x) showResPopup(x); }
+    }
+  });
 
   $("#btnScan").onclick = toggleScan;
   $("#btnFind").onclick = openFindForm;
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
+  if ($("#btnInfo")) $("#btnInfo").onclick = () => { if ($("#aboutVer")) $("#aboutVer").textContent = APP_VER; renderChangelog(); show("#panelInfo"); };
+  if ($("#btnResearch")) $("#btnResearch").onclick = () => show("#panelResearch");
+  if ($("#btnResRun")) $("#btnResRun").onclick = runResearch;
+  if ($("#resPopClose")) $("#resPopClose").onclick = hideResPopup;
+  if ($("#trackBarClose")) $("#trackBarClose").onclick = closeTrackView;
+  if ($("#btnBackupExport")) $("#btnBackupExport").onclick = backupExport;
+  if ($("#btnBackupImport")) $("#btnBackupImport").onclick = backupImportPick;
+  if ($("#backupFile")) $("#backupFile").onchange = backupImportFile;
+  if ($("#btnSuggest")) $("#btnSuggest").onclick = openSuggest;
   $("#btnPredict").onclick = predict;
-  $("#btnLayer").onclick = () => { premRender(); show("#panelLayers"); };
+  $("#btnLayer").onclick = () => { premRender(); renderMyMaps(); renderCountryMaps(); show("#panelLayers"); };
   // SOS
-  $("#btnSos").onclick = openSos;
+  $("#btnSos").onclick = openSos; if ($("#btnCar")) $("#btnCar").onclick = markCar;
   wireSosSlide();
   $("#sosWa").onclick = sosWhatsApp;
   $("#sosSms").onclick = sosSms;
   $("#sosCopy").onclick = sosCopy;
+  // cont + prieteni + mesaje
+  try{ if (!localStorage.getItem("rm_install")) localStorage.setItem("rm_install", Date.now()); }catch(e){}
+  if ($("#payBasic")) $("#payBasic").textContent = PRICES.basic;
+  if ($("#payFull")) $("#payFull").textContent = PRICES.full;
+  document.querySelectorAll("#panelPay [data-buy]").forEach(b => b.onclick = () => buyPlan(b.dataset.buy));
+  netLoad();
+  $("#btnNet").onclick = () => { show("#panelNet"); netRender(); };
+  $("#tabLogin").onclick = () => { $("#tabLogin").classList.add("on"); $("#tabReg").classList.remove("on"); $("#formLogin").style.display = ""; $("#formReg").style.display = "none"; };
+  $("#tabReg").onclick = () => { $("#tabReg").classList.add("on"); $("#tabLogin").classList.remove("on"); $("#formReg").style.display = ""; $("#formLogin").style.display = "none"; };
+  $("#btnLogin").onclick = netLogin; $("#btnReg").onclick = netRegister; $("#btnLogout").onclick = netLogout; $("#btnAddFr").onclick = addFriend;
+  if (Net.token) netRender();
+  setInterval(pollInbox, 60000);
+  setInterval(pollFriendLocs, 30000);
+  if (Net.token) pollFriendLocs();
+  // deschide un fișier .gpx direct cu aplicația (dacă e instalată)
+  if ("launchQueue" in window && window.launchQueue){
+    try{ window.launchQueue.setConsumer(async (pr) => { if (pr && pr.files && pr.files.length){ try{ const file = await pr.files[0].getFile(); importTrackText(await file.text()); }catch(e){} } }); }catch(e){}
+  }
   // bază
+  const SAT_LABELS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
   document.querySelectorAll("#panelLayers [data-base]").forEach(b => b.onclick = () => {
     document.querySelectorAll("#panelLayers [data-base]").forEach(x => x.classList.remove("on")); b.classList.add("on");
     App.map.setSource(b.dataset.base);
+    App.map.setLabels(b.dataset.base === "sat" ? SlippyMap.tmpl(SAT_LABELS) : null);
   });
-  // hartă istorică (presets / custom)
-  const HIST = {
-    hab2: {name: "Habsburg – Al II-lea Ridicare Militară (1806–1869)", url: "https://maps.arcanum.com/en/map/secondsurvey-romania/{z}/{x}/{y}.png"},
-    hab3: {name: "Habsburg – Al III-lea Ridicare Militară (1869–1887)", url: "https://maps.arcanum.com/en/map/thirdsurvey25000/{z}/{x}/{y}.png"},
-  };
-  function setHist(key, custom){
-    document.querySelectorAll("#panelLayers [data-hist]").forEach(x => x.classList.toggle("on", x.dataset.hist === (key || "")));
-    Prem.active = null; premRender();   // strat suprapus unic: oprește premium dacă era activ
-    if (!key && !custom){ App.map.setOverlay(null); $("#histNote").textContent = ""; return; }
-    const url = custom || (HIST[key] && HIST[key].url);
-    if (!url){ App.map.setOverlay(null); return; }
-    App.map.setOverlay(SlippyMap.tmpl(url));
-    $("#histNote").textContent = custom ? "Strat propriu aplicat." :
-      HIST[key].name + " · Sursă Arcanum/mapire — verifică dreptul de folosire înainte de a vinde aplicația.";
+  if ($("#btnCover")) $("#btnCover").onclick = () => { App.showCoverage = !App.showCoverage; $("#btnCover").classList.toggle("on", App.showCoverage); App.map.render(); toast(App.showCoverage ? "Acoperirea scanată: pornită" : "Acoperirea scanată: oprită"); };
+  if ($("#btnOffline")) $("#btnOffline").onclick = downloadArea;
+  // ---- Relief / hillshade (umbre de teren) — streaming direct din ESRI, nimic găzduit de noi ----
+  const RELIEF_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}";
+  function reliefFn(){ return (x, y, z) => `https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/${z}/${y}/${x}`; }
+  function setRelief(on){
+    App.relief = on;
+    if ($("#btnRelief")) $("#btnRelief").classList.toggle("on", on);
+    if ($("#reliefBar")) $("#reliefBar").style.display = on ? "block" : "none";
+    App.map.setRelief(on ? reliefFn() : null);
+    try{ localStorage.setItem("rm_relief", on ? "1" : "0"); }catch(e){}
   }
-  document.querySelectorAll("#panelLayers [data-hist]").forEach(b => b.onclick = () => { $("#histUrl").value = HIST[b.dataset.hist] ? HIST[b.dataset.hist].url : ""; setHist(b.dataset.hist, null); });
-  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{y\}/.test(u)) setHist(null, u); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
-  $("#histOp").oninput = e => { App.map.setOverlayOpacity(+e.target.value); $("#opV").textContent = Math.round(e.target.value * 100) + "%"; };
+  if ($("#btnRelief")) $("#btnRelief").onclick = () => { setRelief(!App.relief); toast(App.relief ? "Relief pornit — vale/deal se văd pe hartă" : "Relief oprit"); };
+  if ($("#rlOp")) $("#rlOp").oninput = () => { const v = parseFloat($("#rlOp").value); App.map.setReliefOpacity(v); if ($("#rlV")) $("#rlV").textContent = Math.round(v * 100) + "%"; try{ localStorage.setItem("rm_relief_op", v); }catch(e){} };
+  try{ const ro = localStorage.getItem("rm_relief_op"); if (ro){ App.map.setReliefOpacity(parseFloat(ro)); if ($("#rlOp")) $("#rlOp").value = ro; if ($("#rlV")) $("#rlV").textContent = Math.round(parseFloat(ro) * 100) + "%"; } }catch(e){}
+  try{ if (localStorage.getItem("rm_relief") === "1") setRelief(true); }catch(e){}
+  // ---- Situri arheologice CIMEC/RAN (ArcGIS export per dală) — ca să le vezi și să le eviți ----
+  function cimecFn(){
+    return (x, y, z) => {
+      const M = 20037508.342789244, t = 2 * M / Math.pow(2, z);
+      const xmin = -M + x * t, xmax = xmin + t, ymax = M - y * t, ymin = ymax - t;
+      return "https://eism.geo-spatial.ro/eismgeo/rest/services/Patrimoniu/PatrimoniuWM/MapServer/export"
+        + "?bbox=" + xmin + "," + ymin + "," + xmax + "," + ymax
+        + "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96&layers=show:0,5,6&f=image";
+    };
+  }
+  function setCimec(on){
+    App.cimec = on;
+    if ($("#btnCimec")) $("#btnCimec").classList.toggle("on", on);
+    App.map.setCimec(on ? cimecFn() : null);
+    try{ localStorage.setItem("rm_cimec", on ? "1" : "0"); }catch(e){}
+  }
+  if ($("#btnCimec")) $("#btnCimec").onclick = () => { setCimec(!App.cimec); toast(App.cimec ? "Situri arheologice CIMEC: pornit — evită-le, sunt protejate!" : "Situri CIMEC: oprit"); };
+  try{ if (localStorage.getItem("rm_cimec") === "1") setCimec(true); }catch(e){}
+  updateSun(); setInterval(updateSun, 60000);
+  // hartă istorică (presets / custom)
+  // hartă istorică — pe țări (COUNTRY_MAPS) + adresă proprie
+  function applyHist(url, label, maxZoom){
+    Prem.active = null; premRender(); App.curSheet = null;
+    App.austria = false; if ($("#btnAustria")) $("#btnAustria").classList.remove("on");
+    document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+    if (!url){ const off = document.querySelector("#histCountry [data-histoff]"); if (off) off.classList.add("on"); App.map.setOverlay(null); $("#histNote").textContent = ""; overlayBarVis(false); return; }
+    App.map.setOverlay(SlippyMap.tmpl(url), maxZoom || null);
+    overlayBarVis(true); syncBlend();
+    $("#histNote").textContent = label || "Strat aplicat.";
+  }
+  function setAustria(on){
+    App.austria = on;
+    if ($("#btnAustria")) $("#btnAustria").classList.toggle("on", on);
+    if (on){
+      if (App.combined) setCombined(false);
+      App.map.setImageOverlay(null); App.curSheet = null;
+      document.querySelectorAll("#myMapList .on, #histCountry .on").forEach(x => x.classList.remove("on"));
+      App.map.setOverlay(SlippyMap.tmpl("htiles/{z}/{x}/{y}.jpg"), 12);
+      overlayBarVis(true); syncBlend();
+      $("#histNote").textContent = "Harta austriacă 1:200.000 — toată țara (seamless). Reglează transparența mai jos.";
+    } else { App.map.setOverlay(null); overlayBarVis(false); $("#histNote").textContent = ""; }
+  }
+  // foaie scanată ca imagine, așezată pe colțuri geografice (ex. Charta 1864)
+  function buildSheetsArr(){
+    return OWNER_SHEETS.map(s => { const c = loadSheetCfg(s) || {}; return { src: s.src, n: s.n, s: s.s, e: s.e, w: s.w, scale: c.scale || 1, rot: c.rot || 0, offE: c.e || 0, offS: c.so || 0 }; });
+  }
+  function setCombined(on){
+    App.combined = on;
+    if ($("#btnCombined")) $("#btnCombined").classList.toggle("on", on);
+    if (on){
+      App.austria = false; if ($("#btnAustria")) $("#btnAustria").classList.remove("on");
+      App.map.setOverlay(null); App.map.setImageOverlay(null); App.curSheet = null;
+      document.querySelectorAll("#myMapList .on, #histCountry .on").forEach(x => x.classList.remove("on"));
+      overlayBarVis(false);
+      App.map.setSheets(buildSheetsArr()); App.map.setSheetsOpacity(0.8);
+      $("#histNote").textContent = "Harta 1864 completă (toate foile odată).";
+    } else { App.map.setSheets(null); }
+  }
+  function applyImgSheet(s){
+    Prem.active = null; premRender();
+    if (App.combined) setCombined(false);
+    if (App.austria) setAustria(false);
+    document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
+    App.curSheet = s;
+    App.map.setImageOverlay({ src: s.src, n: s.n, s: s.s, e: s.e, w: s.w });
+    const cfg = loadSheetCfg(s);
+    if (cfg){ App.map.imgScale = cfg.scale || 1; App.map.imgRot = cfg.rot || 0; App.map.overlayOff = { e: cfg.e || 0, s: cfg.so || 0 }; App.map.render(); }
+    updateScaleReadout();
+    overlayBarVis(true); syncBlend();
+    if (s.n != null && !cfg) App.map.setView((s.n + s.s) / 2, (s.e + s.w) / 2);
+    $("#histNote").textContent = s.name + " · harta ta. Mărime (⊖ ⊕) pentru scară, apoi Mută pentru poziție. Se salvează automat.";
+  }
+  function renderCountryMaps(){
+    const seg = $("#histCountry"); if (!seg) return;
+    const c = ($("#layerCountry") && $("#layerCountry").value) || userCountry();
+    seg.querySelectorAll("[data-cmap]").forEach(x => x.remove());
+    const nohit = $("#histNoMaps"); if (nohit) nohit.remove();
+    const maps = COUNTRY_MAPS[c] || [];
+    maps.forEach((m, i) => {
+      const b = document.createElement("button"); b.textContent = m.name; b.dataset.cmap = i;
+      b.onclick = () => { if (!requirePlan("maps_hist")) return; $("#histUrl").value = m.url; applyHist(m.url, m.name + " · " + (m.src || "date deschise")); seg.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); };
+      seg.appendChild(b);
+    });
+    if (!maps.length){ const d = document.createElement("div"); d.id = "histNoMaps"; d.className = "small"; d.style.marginTop = "6px"; d.textContent = "Nicio hartă istorică gratuită pentru țara asta încă. Poți folosi adresa proprie de mai jos."; seg.parentNode.insertBefore(d, seg.nextSibling); }
+  }
+  fillCountrySelect($("#layerCountry"), userCountry());
+  fillCountrySelect($("#rgCountry"), userCountry());
+  if ($("#layerCountry")) $("#layerCountry").onchange = () => { try{ localStorage.setItem("rm_country", $("#layerCountry").value); }catch(e){} renderCountryMaps(); };
+  const histOff = document.querySelector("#histCountry [data-histoff]"); if (histOff) histOff.onclick = () => applyHist(null);
+  renderCountryMaps();
+  $("#histApply").onclick = () => { const u = $("#histUrl").value.trim(); if (/\{z\}.*\{x\}.*\{-?y\}/.test(u)) applyHist(u, "Strat propriu aplicat."); else toast("Adresa trebuie să conțină {z}/{x}/{y}."); };
+  // ---- Hărțile mele (private, doar contul florinree) ----
+  function ownerMapsAllowed(){ return ((Net.user || "").trim().toLowerCase() === "florinree"); }
+  function myMaps(){ try{ return JSON.parse(localStorage.getItem("rm_mymaps") || "[]"); }catch(e){ return []; } }
+  function saveMyMaps(a){ try{ localStorage.setItem("rm_mymaps", JSON.stringify(a)); }catch(e){} }
+  function renderMyMaps(){
+    const sec = $("#ownerMaps"); if (!sec) return;
+    const ok = ownerMapsAllowed();
+    sec.style.display = ok ? "" : "none";
+    if (!ok) return;
+    const list = $("#myMapList"); const arr = myMaps();
+    const sheetHtml = OWNER_SHEETS.map((m, i) => `<button class="mmsel mmsheet" data-ms="${i}">${esc(m.name)}</button>`).join("");
+    const presetHtml = OWNER_PRESETS.map((m, i) => `<button class="mmsel mmpre" data-mp="${i}">${esc(m.name)}</button>`).join("");
+    const savedHtml = arr.length
+      ? arr.map((m, i) => `<button class="mmsel" data-mm="${i}">${esc(m.name)} <span class="mmx" data-del="${i}">\u2715</span></button>`).join("")
+      : "<div class='small'>(nicio hartă proprie salvată)</div>";
+    list.innerHTML = sheetHtml + presetHtml + savedHtml;
+    list.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => { const m = OWNER_SHEETS[+b.dataset.ms]; if (m){ applyImgSheet(m); list.querySelectorAll(".on").forEach(x => x.classList.remove("on")); b.classList.add("on"); } });
+    list.querySelectorAll("[data-mp]").forEach(b => b.onclick = () => { const m = OWNER_PRESETS[+b.dataset.mp]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · privat"); } });
+    list.querySelectorAll(".mmsel[data-mm]").forEach(b => b.onclick = (ev) => {
+      if (ev.target && ev.target.classList.contains("mmx")){ const a = myMaps(); a.splice(+ev.target.dataset.del, 1); saveMyMaps(a); renderMyMaps(); return; }
+      const m = myMaps()[+b.dataset.mm]; if (m){ $("#histUrl").value = m.url; applyHist(m.url, m.name + " · harta ta."); }
+    });
+  }
+  if ($("#myMapAdd")) $("#myMapAdd").onclick = () => {
+    const name = ($("#myMapName").value || "").trim() || "Harta mea";
+    const url = ($("#myMapUrl").value || "").trim();
+    if (!/\{z\}.*\{x\}.*\{-?y\}/.test(url)){ toast("Adresa trebuie să conțină {z}/{x}/{y}."); return; }
+    const a = myMaps(); a.push({ name, url }); saveMyMaps(a);
+    $("#myMapName").value = ""; $("#myMapUrl").value = "";
+    renderMyMaps(); toast("Harta a fost salvată la contul tău.");
+  };
+  $("#histOp").oninput = e => setBlend(+e.target.value);
+  $("#blend").oninput = e => setBlend(+e.target.value);
+  $("#ovMove").onclick = () => { if (!requirePlan("overlay")) return; const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); if (!on) saveSheetCfg(); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi (se salvează)." : "Poziția salvată."); };
+  $("#ovReset").onclick = () => { App.map.resetOverlayOffset(); if (App.map.imgOverlay){ App.map.setImageScale(1); App.map.setImageRotate(0); updateScaleReadout(); saveSheetCfg(); } toast("Poziția, mărimea și rotația resetate."); };
+  // reglaj fin de mărime (scară) pentru foile-imagine (ex. Charta 1864)
+  const SCL_STEP = 0.01;
+  function bumpScale(f){ if (!App.map.imgOverlay){ toast("Mărimea se reglează doar la hărțile tale scanate (ex. Potlogi 1864)."); return; } App.map.setImageScale((App.map.imgScale || 1) * f); updateScaleReadout(); saveSheetCfg(); }
+  if ($("#ovSmaller")) $("#ovSmaller").onclick = () => bumpScale(1 - SCL_STEP);
+  if ($("#ovBigger")) $("#ovBigger").onclick = () => bumpScale(1 + SCL_STEP);
+  // rotație fină (corectează înclinarea scanării)
+  function bumpRot(d){ if (!App.map.imgOverlay){ toast("Rotația se reglează doar la hărțile tale scanate."); return; } App.map.setImageRotate((App.map.imgRot || 0) + d); saveSheetCfg(); }
+  if ($("#ovRotL")) $("#ovRotL").onclick = () => bumpRot(-0.5);
+  if ($("#ovRotR")) $("#ovRotR").onclick = () => bumpRot(0.5);
+  if ($("#btnAlign2")) $("#btnAlign2").onclick = () => { hide("#panelLayers"); align2Start(); };
+  if ($("#btnCombined")) $("#btnCombined").onclick = () => { setCombined(!App.combined); toast(App.combined ? "Harta 1864 completă — pornită (toate foile)." : "Harta 1864 completă — oprită."); };
+  if ($("#btnAustria")) $("#btnAustria").onclick = () => { setAustria(!App.austria); toast(App.austria ? "Harta austriacă 1:200.000 — pornită (toată țara)." : "Harta austriacă — oprită."); };
+  if ($("#alignCancel")) $("#alignCancel").onclick = () => { align2Cancel(); toast("Aliniere anulată."); };
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
+  $("#navStart").onclick = markStart; $("#navHome").onclick = startHome; $("#navHomeStop").onclick = stopHome;
   $("#findGoogle").onclick = () => googleSearch($("#findNote").value);
   $("#btnCenter").onclick = () => { if (App.pos){ App.follow = true; App.map.setView(App.pos.lat, App.pos.lng); } };
   document.querySelectorAll(".panel .close").forEach(b => b.onclick = () => hide("#" + b.closest(".panel").id));
   $("#findSave").onclick = saveFind;
   $("#findPhoto").onchange = photoChosen;
-  $("#exGpx").onclick = exportGPX; $("#exCsv").onclick = exportCSV;
-  $("#navCar").onclick = () => { if (App.pos){ localStorage.setItem("dj_car", JSON.stringify(App.pos)); toast("Mașina marcată aici"); navigateTo({...App.pos, name: "mașină"}); } };
-  $("#navToCar").onclick = () => { const c = JSON.parse(localStorage.getItem("dj_car") || "null"); if (c) navigateTo({...c, name: "mașină"}); else toast("Marchează întâi mașina"); };
+  $("#impTrack").onchange = importTrack;
+  if ($("#btnToCar")) $("#btnToCar").onclick = goToCar;
 
   startGps(); enableCompass(); premInit();
   setInterval(() => { if (App.scanning) App.map.render(); }, 1000);
@@ -604,6 +1149,22 @@ async function main(){
 }
 main();
 
+// Lightbox: apasă pe orice poză (găsiri, mesaje, previzualizare) → deschide mare
+(function(){
+  const lb = document.getElementById("imgLightbox");
+  const lbImg = document.getElementById("lbImg");
+  if (!lb || !lbImg) return;
+  function closeLb(){ lb.style.display = "none"; lbImg.src = ""; }
+  document.addEventListener("click", function(e){
+    const t = e.target;
+    if (t && t.tagName === "IMG" && t.classList.contains("zoomable") && t.src){
+      lbImg.src = t.src; lb.style.display = "flex";
+    } else if (t === lb || (t && t.id === "lbClose")){
+      closeLb();
+    }
+  });
+})();
+
 // pentru teste automate
-window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs};
+window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack, getSunset, coverageStats, downloadArea, updateSun, loadWeather, drawCoverage, sendMessageTo, pushLoc, pollFriendLocs, drawFriends};
 window.__prem = Prem;
