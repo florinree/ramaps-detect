@@ -148,6 +148,9 @@ body.ovon #btnToCar{top:calc(env(safe-area-inset-top) + 372px)}
 .resgo{margin-top:8px}
 #resPopup{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:18;background:rgba(18,22,30,.97);border:1px solid var(--line);border-radius:14px;padding:12px 32px 14px 14px;box-shadow:0 4px 18px rgba(0,0,0,.6)}
 #resPopup #resPopClose{position:absolute;top:6px;right:8px;background:none;border:none;color:var(--muted);font-size:17px;cursor:pointer}
+/* buton strat CIMEC: verde cand e oprit, rosu cand e activ */
+#btnCimec{background:#2e8b57;border-color:#2e8b57;color:#fff;font-weight:700}
+#btnCimec.on{background:#d9342b;border-color:#d9342b;color:#fff}
 .payt{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}
 .paycard{flex:1;min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
 .paycard.best{border-color:#c06bff;box-shadow:0 0 0 2px rgba(192,107,255,.25)}
