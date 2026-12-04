@@ -15,6 +15,7 @@ const Geo = (() => {
     const c = (p && p.coords) || {};
     return {
       lat: c.latitude, lng: c.longitude, acc: c.accuracy,
+      alt: (c.altitude != null && !isNaN(c.altitude)) ? Math.round(c.altitude) : null,
       heading: (c.heading != null && !isNaN(c.heading)) ? c.heading : null,
       speed: (c.speed != null && !isNaN(c.speed)) ? c.speed : null,
       t: (p && p.timestamp) || Date.now()
@@ -40,14 +41,14 @@ const Geo = (() => {
 
   // ---- GPX ----
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  // finds: {lat,lng,note,t,photo?,detail?}; stops: {lat,lng,kind,dur,tStart}
   function buildGPX(finds, sessions, stops){
     let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Remaps">\n`;
     (finds || []).forEach(f => {
       let ext = "";
       if (f.photo) ext += `<photo>${f.photo}</photo>`;
       if (f.detail) ext += `<detail>${esc(f.detail)}</detail>`;
-      g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time>`
+      const ele = (f.alt != null) ? `<ele>${f.alt}</ele>` : "";
+      g += `  <wpt lat="${f.lat}" lon="${f.lng}">${ele}<name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time>`
          + (ext ? `<extensions>${ext}</extensions>` : "") + `</wpt>\n`;
     });
     (stops || []).forEach(s => {
@@ -57,7 +58,10 @@ const Geo = (() => {
     });
     (sessions || []).forEach((s, i) => {
       g += `  <trk><name>Traseu ${i + 1}</name><trkseg>\n`;
-      s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
+      s.points.forEach(p => {
+        const ele = (p.alt != null) ? `<ele>${p.alt}</ele>` : "";
+        g += `    <trkpt lat="${p.lat}" lon="${p.lng}">${ele}<time>${new Date(p.t).toISOString()}</time></trkpt>\n`;
+      });
       g += `  </trkseg></trk>\n`;
     });
     g += `</gpx>`; return g;
@@ -67,7 +71,8 @@ const Geo = (() => {
     const doc = new DOMParser().parseFromString(text, "application/xml");
     const points = [...doc.getElementsByTagName("trkpt")].map(n => {
       const tm = n.getElementsByTagName("time")[0];
-      return { lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: (tm && Date.parse(tm.textContent)) || Date.now() };
+      const el = n.getElementsByTagName("ele")[0];
+      return { lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), alt: el ? +el.textContent : null, t: (tm && Date.parse(tm.textContent)) || Date.now() };
     }).filter(p => isFinite(p.lat) && isFinite(p.lng));
     const waypoints = [], stops = [];
     [...doc.getElementsByTagName("wpt")].forEach(n => {
