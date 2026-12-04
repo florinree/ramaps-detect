@@ -606,7 +606,7 @@ const OWNER_PRESETS = [
 const OWNER_SHEETS = [
   // Charta României Meridionale 1864 (Szathmári). Limite pe grila foilor (Columna=E, Seria=S),
   // calibrate pe Potlogi (~140%), păstrând proporția fiecărei foi. Numele sunt provizorii — se schimbă ușor.
-  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.64786, s: 44.38704, w: 25.38404, e: 25.93606, ver: 2 },
+  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.65723, s: 44.41235, w: 25.42519, e: 25.94359, ver: 3 },
   { name: "Târgu Jiu 1864", src: "maps/ro/ch1864_03-04.jpg", n: 45.16684, s: 44.91134, w: 22.62394, e: 23.17596, ver: 1 },
   { name: "Craiova 1864", src: "maps/ro/ch1864_04-07.jpg", n: 44.39229, s: 44.12097, w: 23.17596, e: 23.72798, ver: 1 },
   { name: "Băilești 1864", src: "maps/ro/ch1864_04-08.jpg", n: 44.1357, s: 43.85592, w: 23.17596, e: 23.72798, ver: 1 },
