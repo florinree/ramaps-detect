@@ -196,3 +196,4 @@ function updateSun(){
   el.textContent="☀ "+(h?h+"h":"")+mi+"m";
   el.className="sun"+(ms<45*60000?" warn":"");
 }
+
