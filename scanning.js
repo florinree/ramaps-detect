@@ -25,8 +25,13 @@ function recordPoint(lat, lng, acc){
   const now = Date.now();
   if (prev){
     const d = SlippyMap.distMeters(prev, {lat, lng});
-    // stai pe loc: nu adăuga puncte dese, dar ține minte CÂND ai ajuns în punct
-    if (d < 1.2){ prev.tLast = now; return; }
+    // filtru anti-salt: dacă pare teleportare (>12 m/s, imposibil la detecție pe jos),
+    // e o eroare de GPS — ignor-o, ca să nu apară țepi în traseu
+    const dt = (now - (prev.t || now)) / 1000;
+    if (dt > 0 && d / dt > 12) return;
+    // stai pe loc: nu adăuga puncte dese, dar ține minte CÂND ai ajuns în punct.
+    // prag mic (0,6 m) ca să prindem baleierile stânga-dreapta, nu doar linii drepte
+    if (d < 0.6){ prev.tLast = now; return; }
     s.distance += d;
   }
   s.points.push({lat, lng, acc, t: now, tLast: now});

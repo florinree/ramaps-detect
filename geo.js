@@ -27,7 +27,7 @@ const Geo = (() => {
     watchId = navigator.geolocation.watchPosition(
       p => { state.last = norm(p); if (onUpdate) onUpdate(state.last, p); },
       onError,
-      opts || { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+      opts || { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
     return watchId;
   }
