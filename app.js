@@ -528,10 +528,11 @@ function setBlend(v){
 function syncBlend(){ const h=document.getElementById("histOp"); setBlend(h?+h.value:0.6); }
 function overlayBarVis(on){
   const el=document.getElementById("blendBar"); if(el) el.classList.toggle("show", !!on);
+  document.body.classList.toggle("ovon", !!on); // coboară butoanele din stânga cât e bara deschisă
   if(!on){ if(App.map) App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
 }
 // poziția + mărimea unei foi-imagine, salvate per foaie (rămân la reîncărcare)
-function sheetCfgKey(s){ return "rm_sheet_" + (s && s.name ? s.name : ""); }
+function sheetCfgKey(s){ return "rm_sheet_" + (s && s.name ? s.name : "") + "_v" + ((s && s.ver) || 1); }
 function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; localStorage.setItem(sheetCfgKey(s), JSON.stringify({scale:App.map.imgScale, e:App.map.overlayOff.e, so:App.map.overlayOff.s})); }catch(e){} }
 function loadSheetCfg(s){ try{ return JSON.parse(localStorage.getItem(sheetCfgKey(s)) || "null"); }catch(e){ return null; } }
 function updateScaleReadout(){ const el=document.getElementById("ovScaleV"); if(el) el.textContent = Math.round(((App.map&&App.map.imgScale)||1)*100) + "%"; }
@@ -570,7 +571,8 @@ const OWNER_PRESETS = [
 // foi scanate georeferențiate ca IMAGINE (Charta României Meridionale 1864) — doar contul florinree.
 // se așază pe colțurile geografice; poziția fină se face din butonul „Mută".
 const OWNER_SHEETS = [
-  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.6106, s: 44.4243, w: 25.4629, e: 25.8572 }
+  // limite mărite ×1.40 față de scara citită de pe riglă (3.70 m/px era prea mic cu ~40%); ver=2 resetează reglajul vechi salvat
+  { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.64786, s: 44.38704, w: 25.38404, e: 25.93606, ver: 2 }
 ];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
