@@ -48,7 +48,7 @@
   <label class="photobtn">📷 Fotografiază obiectul
     <input id="findPhoto" type="file" accept="image/*" capture="environment" hidden>
   </label>
-  <img id="findPhotoPrev" style="display:none">
+  <img id="findPhotoPrev" class="zoomable" style="display:none">
   <button id="findGoogle" class="ghost">🔍 Caută obiectul pe Google</button>
   <textarea id="findNote" rows="2" placeholder="Notă scurtă (ce e, adâncime, detalii)…"></textarea>
   <button id="findSave" class="primary">Salvează găsirea</button>
@@ -282,6 +282,7 @@
 <script src="license.js"></script>
 <script src="finds.js"></script>
 <script src="scanning.js"></script>
+<div id="imgLightbox" style="display:none"><span id="lbClose">✕</span><img id="lbImg"></div>
 <script src="navigation.js"></script>
 <script src="social.js"></script>
 <script src="app.js"></script>

@@ -62,7 +62,7 @@ function renderMsgList(sel, items, actions){
   const el = $(sel); if (!el) return;
   const base = MSG_API.replace(/\/$/, "");
   el.innerHTML = items.length ? items.map(m => `<div class="msgrow ${m.seen ? "" : "unseen"}" data-mid="${esc(m.id)}">
-      ${m.img ? `<img src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">${m.track ? "🧭" : "🔎"}</div>`}
+      ${m.img ? `<img class="zoomable" src="${base}/${m.img}?k=${encodeURIComponent(Net.token)}">` : `<div class="noimg">${m.track ? "🧭" : "🔎"}</div>`}
       <div class="mi"><b>${esc(m.from)}</b><div class="small">${esc(m.track ? "ți-a trimis un traseu" : (m.note || ""))}</div><div class="small">${m.lat ? (m.lat.toFixed(5) + ", " + m.lng.toFixed(5)) : ""}</div></div>
       <div class="ma">${m.lat ? `<button data-show="${m.lat},${m.lng}">🗺</button>` : ""}${m.track ? `<button data-track="${esc(m.id)}">⤓ traseu</button>` : ""}<button class="msgreply" data-reply="${esc(m.from)}" title="Răspunde">↩</button>${actions ? `<button class="msgsave" data-arch="${esc(m.id)}" title="Salvează în arhivă">💾</button><button class="msgdel" data-del="${esc(m.id)}" title="Șterge">🗑</button>` : ""}</div></div>`).join("") : ("<div class='small'>" + (actions ? "(niciun mesaj nou)" : "(nimic în arhivă)") + "</div>");
   el.querySelectorAll("[data-show]").forEach(b => b.onclick = () => { const a = b.dataset.show.split(",").map(Number); App.map.setView(a[0], a[1], 17); App.map.render(); hide("#panelNet"); hide("#panelSend"); });

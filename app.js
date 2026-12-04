@@ -348,7 +348,7 @@ function openJournal(){
   const list = $("#findList"); list.innerHTML = "";
   [...App.finds].sort((a, b) => b.t - a.t).forEach(f => {
     const el = document.createElement("div"); el.className = "findItem";
-    el.innerHTML = `${f.photo ? `<img src="${f.photo}">` : `<div class="noimg">🔎</div>`}
+    el.innerHTML = `${f.photo ? `<img class="zoomable" src="${f.photo}">` : `<div class="noimg">🔎</div>`}
       <div class="fi"><b>${esc(f.note || "Fără notă")}</b>
       <div class="small">${new Date(f.t).toLocaleString()} · ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}</div></div>
       <div class="fa"><button class="snd" title="Trimite unui prieten">📤</button><button class="gg" title="Caută pe Google">🔍</button><button class="goto">🧭</button><button class="del">✕</button></div>`;
@@ -968,6 +968,22 @@ async function main(){
   setInterval(() => { if ($("#panelLayers").classList.contains("show") && PREMIUM_API) premRender(); }, 30000);
 }
 main();
+
+// Lightbox: apasă pe orice poză (găsiri, mesaje, previzualizare) → deschide mare
+(function(){
+  const lb = document.getElementById("imgLightbox");
+  const lbImg = document.getElementById("lbImg");
+  if (!lb || !lbImg) return;
+  function closeLb(){ lb.style.display = "none"; lbImg.src = ""; }
+  document.addEventListener("click", function(e){
+    const t = e.target;
+    if (t && t.tagName === "IMG" && t.classList.contains("zoomable") && t.src){
+      lbImg.src = t.src; lb.style.display = "flex";
+    } else if (t === lb || (t && t.id === "lbClose")){
+      closeLb();
+    }
+  });
+})();
 
 // pentru teste automate
 window.__lic = { PAYWALL, can, currentPlan, trialLeftMs, FEATURES }; window.__app = App; window.__t = {nearScanned, exportGPX, exportCSV, toggleScan, saveFind, recordPoint, openJournal, checkProximity, predict, clusterFinds, googleSearch, buildReturnPath, crossTrack, simplify, startReturn, sosMessage, openSos, sosConfirmed, premSelect, premRender, premFmtLeft, premLeftMs, markStart, startHome, stopHome, buildHomeRoute, updateHomeGuidance, buildGPX, shareTrack, importTrack, importTrackText, openFriend, sendTrackTo, pickFindFor, doSendTrack, getSunset, coverageStats, downloadArea, updateSun, loadWeather, drawCoverage, sendMessageTo, pushLoc, pollFriendLocs, drawFriends};
