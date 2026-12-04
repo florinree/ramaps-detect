@@ -14,7 +14,7 @@ button:active{transform:scale(.97)}
   padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;background:linear-gradient(180deg,rgba(12,14,19,.92),rgba(12,14,19,0));pointer-events:none}
 #bar .brand{background:linear-gradient(90deg,var(--a),#8a7bff);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800}
 #bar #gps{background:rgba(22,26,34,.85);padding:3px 8px;border-radius:20px;pointer-events:auto}
-#bar #btnInfo{pointer-events:auto;flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:rgba(22,26,34,.85);border:1px solid var(--line);color:var(--muted);font-size:15px;font-style:italic;font-weight:700;cursor:pointer}
+#bar #btnInfo{pointer-events:auto;flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#2f8fff,#20c173);border:none;color:#fff;font-size:18px;font-style:normal;font-weight:800;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.45);cursor:pointer}
 
 #recDot{position:fixed;top:calc(env(safe-area-inset-top) + 14px);right:14px;width:12px;height:12px;border-radius:50%;background:var(--warn);display:none;box-shadow:0 0 10px var(--warn);animation:pulse 1.1s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
