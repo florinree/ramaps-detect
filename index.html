@@ -23,11 +23,14 @@
 
 <button id="btnCenter" title="Centrează pe mine">◎</button>
 <button id="btnLayer" title="Straturi hartă">🗺</button>
+<button id="btnResearch" title="Cercetare istorică (AI)">🔎</button>
 <button id="btnSos" title="Urgență">SOS</button>
 <button id="btnNet" title="Cont și prieteni">👥<span id="netBadge"></span></button>
 <button id="btnCar" title="Marchează mașina / plecarea aici">🚗</button>
 <button id="btnToCar" title="Du-mă la mașină">↩ La mașină</button>
 <div id="returnBar"></div>
+<div id="alignBanner" style="display:none"><span id="alignText"></span><button id="alignCancel">Renunță</button></div>
+<div id="resPopup" style="display:none"><button id="resPopClose">✕</button><div id="resPopBody"></div></div>
 <div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><div class="brk"></div><button id="ovSmaller" class="ovbtn" title="Micșorează harta veche">⊖</button><span id="ovScaleV" class="blbl">100%</span><button id="ovBigger" class="ovbtn" title="Mărește harta veche">⊕</button><button id="ovRotL" class="ovbtn" title="Rotește spre stânga">↺</button><button id="ovRotR" class="ovbtn" title="Rotește spre dreapta">↻</button><button id="ovReset" class="ovbtn" title="Resetează poziția, mărimea și rotația">⟲</button><button id="ovMove" class="ovbtn ovmove" title="Mută harta veche">✥ Mută</button></div>
 
 <nav id="dock">
@@ -117,6 +120,8 @@
   <label class="small" style="margin-top:10px;display:block">Transparență: <b id="opV">60%</b></label>
   <input id="histOp" type="range" min="0" max="1" step="0.05" value="0.6">
   <p class="small" id="histNote"></p>
+  <button id="btnAlign2" class="ghost" style="margin-top:6px">📍 Potrivește din 2 puncte</button>
+  <p class="small">Pentru hărțile tale scanate: atingi 2 repere pe harta veche și unde sunt în realitate, iar harta se potrivește singură (scară + rotație + poziție).</p>
 
   <div id="ownerMaps" style="display:none">
     <label class="small" style="margin-top:14px;display:block">🔒 Hărțile mele (doar contul florinree)</label>
@@ -194,6 +199,18 @@
     <b>Mesaje primite</b>
     <div id="inboxList"></div>
   </div>
+</section>
+
+<!-- Cercetare istorică cu AI -->
+<section id="panelResearch" class="panel tall">
+  <div class="ptop"><b>Cercetare istorică (AI)</b><button class="close">✕</button></div>
+  <p class="small">Descrie ce cauți. Caut situri în surse deschise (OpenStreetMap istoric + Wikipedia) din <b>zona de pe ecran</b> și le evaluez cu AI (relevanță, tip, context). Apropie harta pe zona dorită înainte.</p>
+  <textarea id="resDesc" rows="3" placeholder="ex: sat vechi părăsit, biserică de lemn, cetate dacică, câmp de bătălie, conac boieresc, loc cu monede..."></textarea>
+  <label class="small" style="display:block;margin:8px 0"><input type="checkbox" id="resRelief"> Suprapune relieful (umbre ESRI) peste rezultate</label>
+  <button id="btnResRun" class="primary">🔎 Caută în zona de pe ecran</button>
+  <div id="resStatus" class="small" style="margin-top:8px"></div>
+  <div id="resList" style="margin-top:8px"></div>
+  <p class="small" style="margin-top:10px;opacity:.75">Notă: arhivele de ziare și registrele cadastrale nu au acces liber automat, deci nu sunt incluse. Sursele folosite sunt gratuite (OpenStreetMap, Wikipedia, Workers AI).</p>
 </section>
 
 <!-- Despre & Backup -->

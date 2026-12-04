@@ -309,6 +309,7 @@ function draw(g){
   // ținta de navigare
   if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.strokeStyle = "#ff4d6d"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 10, 12, 0, 7); g.stroke(); }
   drawFriends(g);
+  drawResearch(g);
   // poziția curentă
   if (App.pos){
     const p = m.latLngToScreen(App.pos.lat, App.pos.lng);
@@ -537,6 +538,112 @@ function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; loc
 function loadSheetCfg(s){ try{ return JSON.parse(localStorage.getItem(sheetCfgKey(s)) || "null"); }catch(e){ return null; } }
 function updateScaleReadout(){ const el=document.getElementById("ovScaleV"); if(el) el.textContent = Math.round(((App.map&&App.map.imgScale)||1)*100) + "%"; }
 
+// ---------- Aliniere din 2 puncte (scară + rotație + poziție dintr-un singur pas) ----------
+const Align2 = { on:false, step:0, pts:[] };
+function geoToLocalM(lat, lng, lat0, lng0){ const mlng = 111320*Math.cos(lat0*Math.PI/180); return { x:(lng-lng0)*mlng, y:(lat-lat0)*110574 }; }
+function showAlignBanner(t){ const b=document.getElementById("alignBanner"); if(!b) return; const tx=document.getElementById("alignText"); if(tx) tx.textContent=t; b.style.display="flex"; }
+function hideAlignBanner(){ const b=document.getElementById("alignBanner"); if(b) b.style.display="none"; }
+function align2Cancel(){ Align2.on=false; Align2.step=0; Align2.pts=[]; hideAlignBanner(); }
+function align2Start(){
+  if (!App.map.imgOverlay){ toast("Alege întâi o hartă veche (ex. Potlogi 1864)."); return; }
+  if (App.map.alignMode){ App.map.setAlign(false); const mv=document.getElementById("ovMove"); if(mv) mv.classList.remove("on"); }
+  Align2.on=true; Align2.step=1; Align2.pts=[]; align2Prompt();
+}
+function align2Prompt(){
+  const m = {1:"Pas 1/4: atinge un reper pe harta VECHE (sat, răscruce).",
+             2:"Pas 2/4: atinge ACELAȘI loc în realitate (poți muta harta întâi).",
+             3:"Pas 3/4: al DOILEA reper pe harta veche.",
+             4:"Pas 4/4: același al doilea reper în realitate."};
+  showAlignBanner(m[Align2.step]||"");
+}
+function align2Tap(latlng){
+  if (!Align2.on || !latlng) return;
+  Align2.pts.push({lat:latlng.lat, lng:latlng.lng});
+  if (Align2.pts.length < 4){ Align2.step = Align2.pts.length+1; align2Prompt(); return; }
+  align2Apply();
+}
+function align2Apply(){
+  const o=App.map.imgOverlay; if(!o){ align2Cancel(); return; }
+  const G1o=Align2.pts[0], G1t=Align2.pts[1], G2o=Align2.pts[2], G2t=Align2.pts[3];
+  const lat0=(o.n+o.s)/2, lng0=(o.e+o.w)/2;
+  const a=geoToLocalM(G1o.lat,G1o.lng,lat0,lng0), b=geoToLocalM(G2o.lat,G2o.lng,lat0,lng0);
+  const A=geoToLocalM(G1t.lat,G1t.lng,lat0,lng0), Bt=geoToLocalM(G2t.lat,G2t.lng,lat0,lng0);
+  const dox=b.x-a.x, doy=b.y-a.y, dtx=Bt.x-A.x, dty=Bt.y-A.y;
+  const lenO=Math.hypot(dox,doy);
+  if (lenO < 1){ toast("Reperele de pe harta veche sunt prea apropiate — reîncearcă."); align2Cancel(); return; }
+  const r=Math.hypot(dtx,dty)/lenO, phi=Math.atan2(dty,dtx)-Math.atan2(doy,dox);
+  const s0=App.map.imgScale||1, th0=App.map.imgRot||0, off0=App.map.overlayOff;
+  const d0x=off0.e, d0y=-off0.s, vx=a.x-d0x, vy=a.y-d0y;
+  const rx=r*(Math.cos(phi)*vx-Math.sin(phi)*vy), ry=r*(Math.sin(phi)*vx+Math.cos(phi)*vy);
+  const g1x=rx+d0x, g1y=ry+d0y, ddx=A.x-g1x, ddy=A.y-g1y;
+  App.map.imgScale = s0*r;
+  App.map.imgRot = th0 - phi*180/Math.PI;
+  App.map.overlayOff = { e: d0x+ddx, s: -(d0y+ddy) };
+  App.map.render(); updateScaleReadout(); saveSheetCfg();
+  align2Cancel();
+  toast("Aliniat din 2 puncte. Reglaj fin din ⊖⊕ / ↺↻ / Mută dacă mai e nevoie.");
+}
+
+// ---------- Cercetare istorică cu AI (surse deschise + Workers AI) ----------
+function resColor(score){ return score >= 70 ? "#2ee07f" : score >= 45 ? "#ffd23c" : "#ff784e"; }
+async function runResearch(){
+  if (!Net.token){ toast("Intră în cont întâi (👥)."); show("#panelNet"); netRender(); return; }
+  const desc = ($("#resDesc").value || "").trim();
+  const m = App.map;
+  const c1 = m.screenToLatLng(0, 0), c2 = m.screenToLatLng(m.w, m.h);
+  const bbox = { n: Math.max(c1.lat, c2.lat), s: Math.min(c1.lat, c2.lat), w: Math.min(c1.lng, c2.lng), e: Math.max(c1.lng, c2.lng) };
+  const st = $("#resStatus"); const btn = $("#btnResRun");
+  st.textContent = "Caut în surse deschise și evaluez cu AI… (10–25s)"; $("#resList").innerHTML = "";
+  if (btn) btn.disabled = true;
+  try{
+    const r = await api("/research", "POST", { description: desc, bbox });
+    App.research = (r.results || []).map((x, i) => Object.assign({}, x, { idx: i }));
+    renderResearchList(r);
+    App.map.render();
+    if ($("#resRelief") && $("#resRelief").checked && !App.relief && $("#btnRelief")) $("#btnRelief").click();
+    st.textContent = App.research.length
+      ? (App.research.length + " rezultate (după relevanță)" + (r.hasAI === false ? " — AI indisponibil, scor neutru" : ""))
+      : (r.note || "Niciun rezultat în zona asta. Încearcă altă zonă.");
+  }catch(e){ st.textContent = "Eroare: " + (e.message || "încearcă din nou."); }
+  if (btn) btn.disabled = false;
+}
+function renderResearchList(r){
+  const ls = $("#resList"); if (!ls) return;
+  if (!App.research || !App.research.length){ ls.innerHTML = ""; return; }
+  ls.innerHTML = App.research.map(x => `<div class="resitem">
+    <div class="resh"><span class="resdot" style="background:${resColor(x.score)}"></span><b>${esc(x.name)}</b><span class="ressc">${x.score}</span></div>
+    <div class="small">${esc(x.type || "")} · ${esc(x.src || "")}</div>
+    ${x.context ? `<div class="small resctx">${esc(x.context)}</div>` : ""}
+    <button class="ghost resgo" data-go="${x.idx}">📍 Du-mă acolo</button>
+  </div>`).join("");
+  ls.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const x = App.research[+b.dataset.go]; if (x){ hide("#panelResearch"); App.follow = false; App.map.setView(x.lat, x.lng, Math.max(App.map.z, 15)); showResPopup(x); } });
+}
+function showResPopup(x){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body) return;
+  body.innerHTML = `<div class="resh"><span class="resdot" style="background:${resColor(x.score)}"></span><b>${esc(x.name)}</b> <span class="ressc">${x.score}</span></div>
+    <div class="small">${esc(x.type || "")} · ${esc(x.src || "")} · ${x.lat.toFixed(5)}, ${x.lng.toFixed(5)}</div>
+    ${x.context ? `<div class="small" style="margin-top:4px">${esc(x.context)}</div>` : ""}
+    <div style="margin-top:6px"><a class="lnk" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(x.name + " istorie")}">Caută pe Google</a></div>`;
+  pop.style.display = "block";
+}
+function hideResPopup(){ const p = $("#resPopup"); if (p) p.style.display = "none"; }
+function drawResearch(g){
+  const m = App.map, w = m.w, h = m.h; App._resHit = [];
+  if (!App.research || !App.research.length) return;
+  App.research.forEach(x => {
+    const p = m.latLngToScreen(x.lat, x.lng); if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) return;
+    const col = resColor(x.score);
+    g.save();
+    g.fillStyle = col; g.strokeStyle = "#111"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y - 14, 10, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(p.x - 7, p.y - 9); g.lineTo(p.x, p.y + 3); g.lineTo(p.x + 7, p.y - 9); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = "#111"; g.font = "bold 10px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(x.score), p.x, p.y - 14);
+    g.restore();
+    App._resHit.push({ x: p.x, y: p.y - 14, r: 16, idx: x.idx });
+  });
+}
+
 // ---------- Backup telefon (export/import tot ce e salvat local) ----------
 const APP_VER = "1.1";
 async function backupExport(){
@@ -607,18 +714,18 @@ const OWNER_SHEETS = [
   // Charta României Meridionale 1864 (Szathmári). Limite pe grila foilor (Columna=E, Seria=S),
   // calibrate pe Potlogi (~140%), păstrând proporția fiecărei foi. Numele sunt provizorii — se schimbă ușor.
   { name: "Potlogi 1864", src: "maps/ro/potlogi_1864.jpg", n: 44.65723, s: 44.41235, w: 25.42519, e: 25.94359, ver: 3 },
-  { name: "Târgu Jiu 1864", src: "maps/ro/ch1864_03-04.jpg", n: 45.16684, s: 44.91134, w: 22.62394, e: 23.17596, ver: 1 },
-  { name: "Craiova 1864", src: "maps/ro/ch1864_04-07.jpg", n: 44.39229, s: 44.12097, w: 23.17596, e: 23.72798, ver: 1 },
-  { name: "Băilești 1864", src: "maps/ro/ch1864_04-08.jpg", n: 44.1357, s: 43.85592, w: 23.17596, e: 23.72798, ver: 1 },
-  { name: "Balș 1864", src: "maps/ro/ch1864_05-07.jpg", n: 44.39379, s: 44.11947, w: 23.72798, e: 24.28, ver: 1 },
-  { name: "Caracal 1864", src: "maps/ro/ch1864_05-08.jpg", n: 44.13235, s: 43.85927, w: 23.72798, e: 24.28, ver: 1 },
-  { name: "Pitești 1864", src: "maps/ro/ch1864_06-05.jpg", n: 44.91383, s: 44.64271, w: 24.28, e: 24.83202, ver: 1 },
-  { name: "Corabia 1864", src: "maps/ro/ch1864_06-08.jpg", n: 44.13415, s: 43.85747, w: 24.28, e: 24.83202, ver: 1 },
-  { name: "Turnu Măgurele 1864", src: "maps/ro/ch1864_06-09.jpg", n: 43.87037, s: 43.59961, w: 24.28, e: 24.83202, ver: 1 },
-  { name: "Găești 1864", src: "maps/ro/ch1864_07-05.jpg", n: 44.91337, s: 44.64317, w: 24.83202, e: 25.38404, ver: 1 },
-  { name: "Costești 1864", src: "maps/ro/ch1864_07-06.jpg", n: 44.65362, s: 44.38128, w: 24.83202, e: 25.38404, ver: 1 },
-  { name: "Târgoviște 1864", src: "maps/ro/ch1864_08-05.jpg", n: 44.91355, s: 44.64299, w: 25.38404, e: 25.93606, ver: 1 },
-  { name: "Ploiești 1864", src: "maps/ro/ch1864_ploiesti.jpg", n: 44.9066, s: 44.64994, w: 25.93606, e: 26.48808, ver: 1 }
+  { name: "Târgu Jiu 1864", src: "maps/ro/ch1864_03-04.jpg", n: 45.14455, s: 44.90455, w: 22.83319, e: 23.35159, ver: 2 },
+  { name: "Craiova 1864", src: "maps/ro/ch1864_04-07.jpg", n: 44.41724, s: 44.16258, w: 23.35159, e: 23.86999, ver: 2 },
+  { name: "Băilești 1864", src: "maps/ro/ch1864_04-08.jpg", n: 44.17629, s: 43.91377, w: 23.35159, e: 23.86999, ver: 2 },
+  { name: "Balș 1864", src: "maps/ro/ch1864_05-07.jpg", n: 44.41864, s: 44.16118, w: 23.86999, e: 24.38839, ver: 2 },
+  { name: "Caracal 1864", src: "maps/ro/ch1864_05-08.jpg", n: 44.17315, s: 43.91691, w: 23.86999, e: 24.38839, ver: 2 },
+  { name: "Pitești 1864", src: "maps/ro/ch1864_06-05.jpg", n: 44.90697, s: 44.65237, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Corabia 1864", src: "maps/ro/ch1864_06-08.jpg", n: 44.17484, s: 43.91522, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Turnu Măgurele 1864", src: "maps/ro/ch1864_06-09.jpg", n: 43.92715, s: 43.67315, w: 24.38839, e: 24.90679, ver: 2 },
+  { name: "Găești 1864", src: "maps/ro/ch1864_07-05.jpg", n: 44.90654, s: 44.6528, w: 24.90679, e: 25.42519, ver: 2 },
+  { name: "Costești 1864", src: "maps/ro/ch1864_07-06.jpg", n: 44.66263, s: 44.40695, w: 24.90679, e: 25.42519, ver: 2 },
+  { name: "Târgoviște 1864", src: "maps/ro/ch1864_08-05.jpg", n: 44.90671, s: 44.65263, w: 25.42519, e: 25.94359, ver: 2 },
+  { name: "Ploiești 1864", src: "maps/ro/ch1864_ploiesti.jpg", n: 44.90018, s: 44.65916, w: 25.94359, e: 26.46199, ver: 2 }
 ];
 function userCountry(){ try{ return localStorage.getItem("rm_country") || "RO"; }catch(e){ return "RO"; } }
 function fillCountrySelect(sel, val){ if (!sel) return; sel.innerHTML = EU_COUNTRIES.map(a => `<option value="${a[0]}">${a[1]}</option>`).join(""); if (val) sel.value = val; }
@@ -634,13 +741,22 @@ async function main(){
   App.map = SlippyMap.create($("#map"));
   App.map.onDraw(draw);
   App.map.on("move", () => { App.follow = false; });
-  App.map.on("tap", e => { /* rezervat: adăugare manuală */ });
+  App.map.on("tap", e => {
+    if (Align2.on){ align2Tap(e.latlng); return; }
+    if (App._resHit && App._resHit.length){
+      const hit = App._resHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 6);
+      if (hit){ const x = (App.research || []).find(r => r.idx === hit.idx); if (x) showResPopup(x); }
+    }
+  });
 
   $("#btnScan").onclick = toggleScan;
   $("#btnFind").onclick = openFindForm;
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
   if ($("#btnInfo")) $("#btnInfo").onclick = () => { if ($("#aboutVer")) $("#aboutVer").textContent = APP_VER; show("#panelInfo"); };
+  if ($("#btnResearch")) $("#btnResearch").onclick = () => show("#panelResearch");
+  if ($("#btnResRun")) $("#btnResRun").onclick = runResearch;
+  if ($("#resPopClose")) $("#resPopClose").onclick = hideResPopup;
   if ($("#btnBackupExport")) $("#btnBackupExport").onclick = backupExport;
   if ($("#btnBackupImport")) $("#btnBackupImport").onclick = backupImportPick;
   if ($("#backupFile")) $("#backupFile").onchange = backupImportFile;
@@ -781,6 +897,8 @@ async function main(){
   function bumpRot(d){ if (!App.map.imgOverlay){ toast("Rotația se reglează doar la hărțile tale scanate."); return; } App.map.setImageRotate((App.map.imgRot || 0) + d); saveSheetCfg(); }
   if ($("#ovRotL")) $("#ovRotL").onclick = () => bumpRot(-0.5);
   if ($("#ovRotR")) $("#ovRotR").onclick = () => bumpRot(0.5);
+  if ($("#btnAlign2")) $("#btnAlign2").onclick = () => { hide("#panelLayers"); align2Start(); };
+  if ($("#alignCancel")) $("#alignCancel").onclick = () => { align2Cancel(); toast("Aliniere anulată."); };
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
   $("#navStart").onclick = markStart; $("#navHome").onclick = startHome; $("#navHomeStop").onclick = stopHome;
