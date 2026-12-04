@@ -226,3 +226,20 @@ body.ovon #btnToCar{top:calc(env(safe-area-inset-top) + 372px)}
 #trackBar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:1200;display:none;align-items:center;gap:10px;background:rgba(20,30,45,.95);border:1px solid #3a7bd5;border-radius:999px;padding:6px 8px 6px 14px;color:#cfe3ff;box-shadow:0 4px 16px rgba(0,0,0,.45);max-width:92vw}
 #trackBar #trackBarText{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #trackBar #trackBarClose{background:#223;border:1px solid #3a7bd5;color:#cfe3ff;border-radius:999px;padding:5px 10px;font-size:13px;white-space:nowrap}
+
+/* Câmpuri detectorist în formularul de găsire + filtru tip */
+.flabel{display:block;margin:10px 2px 4px;opacity:.8;font-weight:600}
+.vdiinp{width:100%;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:inherit;font-size:15px;box-sizing:border-box}
+.segpick{display:flex;gap:6px}
+.segpick.wrap{flex-wrap:wrap}
+.segpick button{flex:1;min-width:82px;padding:9px 8px;border:1px solid var(--line);background:var(--panel2);color:inherit;border-radius:10px;font-size:13px;white-space:nowrap}
+.segpick button.on{background:#2e6cd6;border-color:#2e6cd6;color:#fff;font-weight:600}
+.findchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.findchips span{font-size:11px;background:#1b2740;border:1px solid #2e6cd6;color:#cfe0ff;padding:2px 7px;border-radius:999px}
+.findchips.sm span{font-size:10px}
+
+/* Bara riglă (măsurare distanță/suprafață) */
+#rulerBar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:1200;display:none;align-items:center;gap:8px;background:rgba(20,30,45,.95);border:1px solid #ffcf33;border-radius:999px;padding:6px 8px 6px 14px;color:#ffe08a;box-shadow:0 4px 16px rgba(0,0,0,.45);max-width:92vw}
+#rulerBar #rulerText{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rulerBar button{background:#223;border:1px solid #ffcf33;color:#ffe08a;border-radius:999px;padding:5px 10px;font-size:13px;white-space:nowrap}
+#btnRuler.on{background:#d9a21b;border-color:#d9a21b;color:#101010;font-weight:700}

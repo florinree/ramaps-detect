@@ -30,6 +30,7 @@
 <button id="btnToCar" title="Du-mă la mașină">↩ La mașină</button>
 <div id="returnBar"></div>
 <div id="trackBar" style="display:none"><span id="trackBarText"></span><button id="trackBarClose">✕ Închide</button></div>
+<div id="rulerBar" style="display:none"><span id="rulerText"></span><button id="rulerUndo" title="Șterge ultimul punct">↶</button><button id="rulerDone">✕ Gata</button></div>
 <div id="alignBanner" style="display:none"><span id="alignText"></span><button id="alignCancel">Renunță</button></div>
 <div id="resPopup" style="display:none"><button id="resPopClose">✕</button><div id="resPopBody"></div></div>
 <div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><div class="brk"></div><button id="ovSmaller" class="ovbtn" title="Micșorează harta veche">⊖</button><span id="ovScaleV" class="blbl">100%</span><button id="ovBigger" class="ovbtn" title="Mărește harta veche">⊕</button><button id="ovRotL" class="ovbtn" title="Rotește spre stânga">↺</button><button id="ovRotR" class="ovbtn" title="Rotește spre dreapta">↻</button><button id="ovReset" class="ovbtn" title="Resetează poziția, mărimea și rotația">⟲</button><button id="ovMove" class="ovbtn ovmove" title="Mută harta veche">✥ Mută</button></div>
@@ -51,7 +52,23 @@
   </label>
   <img id="findPhotoPrev" class="zoomable" style="display:none">
   <button id="findGoogle" class="ghost">🔍 Caută obiectul pe Google</button>
-  <textarea id="findNote" rows="2" placeholder="Notă scurtă (ce e, adâncime, detalii)…"></textarea>
+  <label class="small flabel">Țintă VDI / ID (opțional)</label>
+  <input id="findVdi" type="number" inputmode="numeric" placeholder="ex. 42" class="vdiinp">
+  <label class="small flabel">Adâncime</label>
+  <div class="segpick" id="findDepth">
+    <button type="button" data-v="&lt;10 cm">&lt; 10 cm</button>
+    <button type="button" data-v="10–20 cm">10–20 cm</button>
+    <button type="button" data-v="&gt;20 cm">&gt; 20 cm</button>
+  </div>
+  <label class="small flabel">Tip obiect</label>
+  <div class="segpick wrap" id="findKind">
+    <button type="button" data-v="Monedă">Monedă</button>
+    <button type="button" data-v="Inel/Bijuterie">Inel/Bijuterie</button>
+    <button type="button" data-v="Nasture/Plumb">Nasture/Plumb</button>
+    <button type="button" data-v="Militaria">Militaria</button>
+    <button type="button" data-v="Relicvă">Relicvă</button>
+  </div>
+  <textarea id="findNote" rows="2" placeholder="Notă scurtă (detalii)…"></textarea>
   <button id="findSave" class="primary">Salvează găsirea</button>
 </section>
 
@@ -101,7 +118,16 @@
   <div class="row"><label class="impbtn">📥 Importă traseu (fișier .gpx)<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
   <label class="small jlabel">Ieșiri (apasă ca să le vezi pe hartă)</label>
   <div id="sessList"></div>
-  <label class="small jlabel">Toate găsirile</label>
+  <label class="small jlabel">Filtrează după tip (hartă + predicție + listă)</label>
+  <div class="segpick wrap" id="findFilter">
+    <button type="button" data-v="" class="on">Toate</button>
+    <button type="button" data-v="Monedă">Monede</button>
+    <button type="button" data-v="Inel/Bijuterie">Inele</button>
+    <button type="button" data-v="Nasture/Plumb">Nasturi</button>
+    <button type="button" data-v="Militaria">Militaria</button>
+    <button type="button" data-v="Relicvă">Relicve</button>
+  </div>
+  <label class="small jlabel">Găsiri</label>
   <div id="findList"></div>
 </section>
 
@@ -114,6 +140,8 @@
   <div class="row"><button id="btnCimec">🏺 Situri arheologice (CIMEC/RAN)</button></div>
   <p class="small" style="margin:2px 2px 6px">Siturile arheologice clasate sunt protejate prin lege — stratul ăsta te ajută să le vezi și să le <b>eviți</b>. Sursă: Patrimoniu Cultural Național (CIMEC/INP).</p>
   <div class="row"><button id="btnCover">🟩 Acoperire (scanat)</button><button id="btnOffline">⬇ Descarcă zona (offline)</button></div>
+  <div class="row"><button id="btnRuler">📏 Măsoară (riglă / suprafață)</button></div>
+  <p class="small" style="margin:2px 2px 6px">Atinge puncte pe hartă (inclusiv pe harta veche): 2 puncte = distanță în metri, 3+ = suprafață. De la o biserică la un fost han, vad sau răscruce.</p>
   <label class="small" style="margin-top:10px;display:block">Țara (pentru hărțile istorice)</label>
   <select id="layerCountry" class="ninp"></select>
   <label class="small" style="margin-top:10px;display:block">Hartă istorică (suprapusă)</label>
@@ -230,7 +258,7 @@
     <button id="btnBackupExport" class="primary" style="flex:1">⬇ Salvează backup</button>
     <button id="btnBackupImport" style="flex:1">⬆ Încarcă backup</button>
   </div>
-  <input id="backupFile" type="file" accept="application/json,.json" style="display:none">
+  <input id="backupFile" type="file" accept=".zip,application/zip,.json,application/json" style="display:none">
   <p class="small" id="backupNote">Contul, prietenii și mesajele vin automat când te loghezi pe telefonul nou — backup-ul e pentru datele salvate local.</p>
   <hr class="sep">
   <b>Despre Remaps</b>
@@ -290,6 +318,7 @@
 <div id="imgLightbox" style="display:none"><span id="lbClose">✕</span><img id="lbImg"></div>
 <script src="navigation.js"></script>
 <script src="social.js"></script>
+<script src="fflate.min.js"></script>
 <script src="app.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 </body>

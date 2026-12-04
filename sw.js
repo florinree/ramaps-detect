@@ -1,5 +1,5 @@
-const SHELL = "remaps-shell-v30";
-const APP = ["./","./index.html","./style.css","./map.js","./geo.js","./license.js","./finds.js","./scanning.js","./navigation.js","./social.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
+const SHELL = "remaps-shell-v34";
+const APP = ["./","./index.html","./style.css","./map.js","./geo.js","./license.js","./finds.js","./scanning.js","./navigation.js","./social.js","./fflate.min.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== SHELL && !x.startsWith("tiles")).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
@@ -13,8 +13,8 @@ self.addEventListener("fetch", e => {
     }));
     return;
   }
-  // dalele hărții istorice (în repo, /htiles/): cache-first (offline + rapid)
-  if (u.origin === self.location.origin && u.pathname.includes("/htiles/")){
+  // dalele hărții istorice (/htiles/) și foile scanate (/maps/): cache-first (offline, dimensiune reală)
+  if (u.origin === self.location.origin && (u.pathname.includes("/htiles/") || u.pathname.includes("/maps/"))){
     e.respondWith(caches.open("tiles-v1").then(async c => {
       const hit = await c.match(e.request); if (hit) return hit;
       try{ const r = await fetch(e.request); if (r && r.ok) c.put(e.request, r.clone()); return r; }catch(err){ return hit || Response.error(); }
