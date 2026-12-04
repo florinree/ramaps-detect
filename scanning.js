@@ -88,14 +88,18 @@ async function toggleScan(){
       // adaugă punctele în grila de zone scanate (pentru viitor)
       s.points.forEach(p => addToGrid(p.lat, p.lng));
       App.sessions.push(s);
+      App.openSessionId = s.id; // deschide automat ieșirea tocmai terminată
     }
     App.session = null;
     releaseWake();
     setScanUI(false); const sw = Math.round(s.distance * 2);
+    if (typeof updateTrackBar === "function") updateTrackBar();
+    if (App.map) App.map.render();
     toast("Scanare oprită · " + fmtLen(s.distance) + " · ~" + sw + " balansuri");
     offerSendAfterStop();
   } else {
     if (!App.pos){ toast("Aștept semnal GPS…"); return; }
+    App.openSessionId = null; // harta curată: ascunde o ieșire deschisă anterior
     App.session = {id: uid(), start: Date.now(), end: null, points: [], distance: 0};
     App.scanning = true; App.follow = true; requestWake();
     App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){}

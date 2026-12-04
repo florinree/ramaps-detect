@@ -29,6 +29,7 @@
 <button id="btnCar" title="Marchează mașina / plecarea aici">🚗</button>
 <button id="btnToCar" title="Du-mă la mașină">↩ La mașină</button>
 <div id="returnBar"></div>
+<div id="trackBar" style="display:none"><span id="trackBarText"></span><button id="trackBarClose">✕ Închide</button></div>
 <div id="alignBanner" style="display:none"><span id="alignText"></span><button id="alignCancel">Renunță</button></div>
 <div id="resPopup" style="display:none"><button id="resPopClose">✕</button><div id="resPopBody"></div></div>
 <div id="blendBar"><span class="blbl">Veche</span><input id="blend" type="range" min="0" max="1" step="0.05" value="0.6"><span id="blV" class="blbl">60%</span><div class="brk"></div><button id="ovSmaller" class="ovbtn" title="Micșorează harta veche">⊖</button><span id="ovScaleV" class="blbl">100%</span><button id="ovBigger" class="ovbtn" title="Mărește harta veche">⊕</button><button id="ovRotL" class="ovbtn" title="Rotește spre stânga">↺</button><button id="ovRotR" class="ovbtn" title="Rotește spre dreapta">↻</button><button id="ovReset" class="ovbtn" title="Resetează poziția, mărimea și rotația">⟲</button><button id="ovMove" class="ovbtn ovmove" title="Mută harta veche">✥ Mută</button></div>
@@ -98,6 +99,9 @@
   <div class="small fieldline" id="sunsetLine"></div>
   <div class="small fieldline" id="weatherLine"></div>
   <div class="row"><label class="impbtn">📥 Importă traseu (fișier .gpx)<input id="impTrack" type="file" accept=".gpx" hidden></label></div>
+  <label class="small jlabel">Ieșiri (apasă ca să le vezi pe hartă)</label>
+  <div id="sessList"></div>
+  <label class="small jlabel">Toate găsirile</label>
   <div id="findList"></div>
 </section>
 

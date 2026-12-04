@@ -273,10 +273,11 @@ function draw(g){
     // conturul zonelor promițătoare
     if (App.predict){ App.predict.clusters.forEach(c => { if (c.items.length < 3) return; const p = m.latLngToScreen(c.lat, c.lng); const R = c.radius / metersPerPixel(c.lat, m.z); g.strokeStyle = "rgba(255,210,60,.9)"; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = "#ffd23c"; g.font = "bold 13px system-ui"; g.fillText(c.items.length + " găsiri", p.x + 6, p.y - R - 4); }); }
   }
-  // zone scanate anterior (toate sesiunile încărcate)
-  g.strokeStyle = "rgba(120,200,255,.5)"; g.lineWidth = 10; g.lineCap = "round"; g.lineJoin = "round";
-  App.sessions.forEach(s => drawTrack(g, s.points, "rgba(90,170,240,.35)", 11));
-  // traseul sesiunii curente
+  // traseul ieșirii DESCHISE din Jurnal (altfel harta rămâne curată)
+  g.lineCap = "round"; g.lineJoin = "round";
+  const _openS = App.openSessionId ? App.sessions.find(x => x.id === App.openSessionId) : null;
+  if (_openS){ drawTrack(g, _openS.points, "rgba(90,170,240,.45)", 11); drawTrack(g, _openS.points, "rgba(90,170,240,.95)", 4); }
+  // traseul sesiunii curente (în timpul scanării)
   if (App.session) drawTrack(g, App.session.points, "rgba(46,224,127,.9)", 5);
   // traseul de întoarcere (ghid)
   if (App.returnPath && App.returnPath.length > 1){
@@ -299,11 +300,11 @@ function draw(g){
       g.fillText("🚗", sp.x, sp.y); g.restore();
     }
   }
-  // opriri pe traseu (prospecție / pauză) — din toate sesiunile + cea curentă
+  // opriri (prospecție / pauză) — doar din ieșirea deschisă + scanarea curentă
   App._stopHit = [];
   const allStops = [];
-  App.sessions.forEach(s => (s.stops || []).forEach(st => allStops.push(st)));
-  if (App.session && App.session.stops) App.session.stops.forEach(st => allStops.push(st));
+  if (_openS && _openS.stops) _openS.stops.forEach(st => allStops.push(st));
+  if (App.session && App.session !== _openS && App.session.stops) App.session.stops.forEach(st => allStops.push(st));
   allStops.forEach(st => {
     const p = m.latLngToScreen(st.lat, st.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
     const pause = st.kind === "pauza";
@@ -316,9 +317,13 @@ function draw(g){
     g.restore();
     App._stopHit.push({ x: p.x, y: p.y, r: 14, st });
   });
-  // găsiri (apasă → poză + detalii)
+  // găsiri (apasă → poză + detalii) — doar din ieșirea deschisă + scanarea curentă
   App._findHit = [];
-  App.finds.forEach(f => {
+  const _actIds = new Set();
+  if (_openS) _actIds.add(_openS.id);
+  if (App.session) _actIds.add(App.session.id);
+  const _visFinds = App.finds.filter(f => _actIds.has(f.sessionId));
+  _visFinds.forEach(f => {
     const p = m.latLngToScreen(f.lat, f.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
     g.fillStyle = "#ffcf33"; g.strokeStyle = "#5a4a00"; g.lineWidth = 2;
     g.beginPath(); g.arc(p.x, p.y - 10, 7, 0, 7); g.fill(); g.stroke();
@@ -378,7 +383,65 @@ function openJournal(){
     el.querySelector(".del").onclick = async () => { if (confirm("Ștergi găsirea?")){ await DB.del("finds", f.id); App.finds = App.finds.filter(x => x.id !== f.id); openJournal(); App.map.render(); } };
     list.appendChild(el);
   });
+  renderSessList();
   show("#panelJournal");
+}
+function renderSessList(){
+  const ls = $("#sessList"); if (!ls) return;
+  const sess = [...App.sessions].sort((a, b) => (b.start || 0) - (a.start || 0));
+  if (!sess.length){ ls.innerHTML = "<div class='small' style='opacity:.7;margin:4px 2px'>(nicio ieșire încă — pornește o scanare)</div>"; return; }
+  ls.innerHTML = sess.map(s => {
+    const nf = App.finds.filter(f => f.sessionId === s.id).length;
+    const ns = (s.stops || []).length;
+    const d1 = s.start ? new Date(s.start) : null;
+    const dur = (s.end && s.start) ? fmtDur(s.end - s.start) : "";
+    const when = d1 ? d1.toLocaleDateString("ro-RO", {day:"numeric",month:"short"}) + ", " + d1.toLocaleTimeString("ro-RO", {hour:"2-digit",minute:"2-digit"}) : "ieșire";
+    const endt = s.end ? " → " + new Date(s.end).toLocaleTimeString("ro-RO", {hour:"2-digit",minute:"2-digit"}) : "";
+    const open = App.openSessionId === s.id;
+    return `<div class="sessItem${open ? " open" : ""}" data-sid="${esc(s.id)}">
+      <div class="si"><b>${esc(when)}${esc(endt)}</b>${s.imported ? ' <span class="tag">primit</span>' : ''}
+      <div class="small">${fmtLen(s.distance || 0)}${dur ? " · " + dur : ""} · ${nf} găsiri · ${ns} opriri</div></div>
+      <div class="sa"><button class="sopen">${open ? "✓ pe hartă" : "🗺 Deschide"}</button><button class="sdel" title="Șterge ieșirea">✕</button></div>
+    </div>`;
+  }).join("");
+  ls.querySelectorAll("[data-sid]").forEach(row => {
+    const sid = row.dataset.sid;
+    row.querySelector(".sopen").onclick = () => openSessionOnMap(sid);
+    row.querySelector(".sdel").onclick = () => deleteSession(sid);
+  });
+}
+function openSessionOnMap(sid){
+  const s = App.sessions.find(x => x.id === sid); if (!s) return;
+  App.openSessionId = sid; App.follow = false;
+  hide("#panelJournal");
+  updateTrackBar();
+  // centrează pe traseu (sau pe prima găsire / oprire)
+  let c = null;
+  if (s.points && s.points.length) c = s.points[Math.floor(s.points.length / 2)];
+  else { const f = App.finds.find(x => x.sessionId === sid); if (f) c = f; else if ((s.stops || [])[0]) c = s.stops[0]; }
+  if (c) App.map.setView(c.lat, c.lng, Math.max(App.map.z, 16));
+  App.map.render();
+  toast("Ieșire deschisă pe hartă. Apasă pe obiecte pentru poză și detalii.");
+}
+function closeTrackView(){ App.openSessionId = null; updateTrackBar(); App.map.render(); }
+function updateTrackBar(){
+  const bar = $("#trackBar"); if (!bar) return;
+  const s = App.openSessionId ? App.sessions.find(x => x.id === App.openSessionId) : null;
+  if (!s){ bar.style.display = "none"; return; }
+  const when = s.start ? new Date(s.start).toLocaleDateString("ro-RO", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "ieșire";
+  const t = $("#trackBarText"); if (t) t.textContent = "👁 Ieșirea din " + when;
+  bar.style.display = "flex";
+}
+async function deleteSession(sid){
+  const s = App.sessions.find(x => x.id === sid); if (!s) return;
+  if (!confirm("Ștergi această ieșire și găsirile ei?")) return;
+  const kids = App.finds.filter(f => f.sessionId === sid);
+  for (const f of kids){ try{ await DB.del("finds", f.id); }catch(e){} }
+  App.finds = App.finds.filter(f => f.sessionId !== sid);
+  try{ await DB.del("sessions", sid); }catch(e){}
+  App.sessions = App.sessions.filter(x => x.id !== sid);
+  if (App.openSessionId === sid) closeTrackView();
+  openJournal();
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
@@ -449,14 +512,19 @@ async function importTrackText(text){
     const wpts = parsed.waypoints.map(w => ({id: uid(), lat: w.lat, lng: w.lng, t: Date.now(), note: (w.name || "primit") + " (primit)", photo: w.photo || null, detail: w.detail || "", imported: true}));
     if (!pts.length && !wpts.length && !stops.length){ toast("Fișierul nu conține traseu."); return; }
     let dist = Geo.pathLength(pts);
-    if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true, stops}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
-    else if (stops.length){ const sess = {id: uid(), start: Date.now(), end: Date.now(), points: [], distance: 0, imported: true, stops}; await DB.put("sessions", sess); App.sessions.push(sess); }
-    for (const w of wpts){ await DB.put("finds", w); App.finds.push(w); }
-    App.map.render();
-    if (pts.length) App.map.setView(pts[0].lat, pts[0].lng, 16);
+    // o ieșire primită: traseu + găsiri + opriri, toate legate de aceeași sesiune
+    const sid = uid();
+    const sess = { id: sid, start: pts.length ? pts[0].t : Date.now(), end: pts.length ? pts[pts.length - 1].t : Date.now(), points: pts, distance: dist, imported: true, stops };
+    await DB.put("sessions", sess); App.sessions.push(sess);
+    pts.forEach(pp => addToGrid(pp.lat, pp.lng));
+    for (const w of wpts){ w.sessionId = sid; await DB.put("finds", w); App.finds.push(w); }
+    App.openSessionId = sid; updateTrackBar();   // deschide ieșirea primită pe hartă
+    App.follow = false;
+    if (pts.length) App.map.setView(pts[Math.floor(pts.length / 2)].lat, pts[Math.floor(pts.length / 2)].lng, 16);
     else if (wpts.length) App.map.setView(wpts[0].lat, wpts[0].lng, 16);
+    App.map.render();
     hide("#panelJournal");
-    toast("Traseu importat: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : "") + (stops.length ? ", " + stops.length + " opriri" : ""));
+    toast("Ieșire importată: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : "") + (stops.length ? ", " + stops.length + " opriri" : ""));
   }catch(err){ toast("Nu pot citi fișierul (format necunoscut)."); }
 }
 function exportCSV(){
@@ -870,6 +938,7 @@ async function main(){
   if ($("#btnResearch")) $("#btnResearch").onclick = () => show("#panelResearch");
   if ($("#btnResRun")) $("#btnResRun").onclick = runResearch;
   if ($("#resPopClose")) $("#resPopClose").onclick = hideResPopup;
+  if ($("#trackBarClose")) $("#trackBarClose").onclick = closeTrackView;
   if ($("#btnBackupExport")) $("#btnBackupExport").onclick = backupExport;
   if ($("#btnBackupImport")) $("#btnBackupImport").onclick = backupImportPick;
   if ($("#backupFile")) $("#backupFile").onchange = backupImportFile;

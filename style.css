@@ -212,3 +212,17 @@ body.ovon #btnToCar{top:calc(env(safe-area-inset-top) + 372px)}
 #imgLightbox{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.92);align-items:center;justify-content:center;padding:16px}
 #imgLightbox img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:6px;box-shadow:0 8px 40px rgba(0,0,0,.6)}
 #lbClose{position:absolute;top:12px;right:16px;font-size:30px;line-height:1;color:#fff;cursor:pointer;background:rgba(0,0,0,.4);border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+
+/* Ieșiri (sesiuni) în Jurnal + bară vizualizare traseu */
+.jlabel{display:block;margin:12px 2px 4px;opacity:.75;font-weight:600}
+#sessList{display:flex;flex-direction:column;gap:6px}
+.sessItem{display:flex;align-items:center;gap:8px;background:#141a22;border:1px solid #243042;border-radius:10px;padding:8px 10px}
+.sessItem.open{border-color:#3a7bd5;box-shadow:0 0 0 1px #3a7bd5 inset}
+.sessItem .si{flex:1;min-width:0}
+.sessItem .tag{font-size:11px;background:#2a3b4d;color:#9fd0ff;padding:1px 6px;border-radius:6px;margin-left:4px}
+.sessItem .sa{display:flex;gap:6px;flex-shrink:0}
+.sessItem .sopen{background:#223; border:1px solid #3a7bd5;color:#cfe3ff;border-radius:8px;padding:6px 8px;font-size:13px;white-space:nowrap}
+.sessItem .sdel{background:#2a1a1a;border:1px solid #522;color:#f0a;border-radius:8px;padding:6px 9px}
+#trackBar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:1200;display:none;align-items:center;gap:10px;background:rgba(20,30,45,.95);border:1px solid #3a7bd5;border-radius:999px;padding:6px 8px 6px 14px;color:#cfe3ff;box-shadow:0 4px 16px rgba(0,0,0,.45);max-width:92vw}
+#trackBar #trackBarText{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#trackBar #trackBarClose{background:#223;border:1px solid #3a7bd5;color:#cfe3ff;border-radius:999px;padding:5px 10px;font-size:13px;white-space:nowrap}

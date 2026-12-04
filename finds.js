@@ -13,7 +13,7 @@ function openFindForm(){
 }
 async function saveFind(){
   const f = {id: uid(), lat: App.pos.lat, lng: App.pos.lng, acc: App.pos.acc, t: Date.now(),
-             note: $("#findNote").value.trim(), photo: App._photo || null, sessionId: App.session ? App.session.id : null};
+             note: $("#findNote").value.trim(), photo: App._photo || null, sessionId: (App.session ? App.session.id : (App.openSessionId || null))};
   await DB.put("finds", f); App.finds.push(f);
   hide("#panelFind"); App.map.render(); beep(1200, 120); toast("Găsire salvată");
 }
