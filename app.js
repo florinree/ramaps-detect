@@ -644,8 +644,26 @@ function drawResearch(g){
   });
 }
 
-// ---------- Backup telefon (export/import tot ce e salvat local) ----------
-const APP_VER = "1.1";
+// ---------- Versiune + istoric modificări ----------
+const APP_VER = "1.0";
+const CHANGELOG = [
+  { v: "1.0", date: "2026-12-04", notes: [
+    "Lansare inițială Remaps.",
+    "Hărți istorice Charta României Meridionale 1864 (Potlogi + zona Munteniei/Olteniei), cu scară precisă citită de pe riglă.",
+    "Reglaj per foaie: mărime (⊖⊕), rotație (↺↻), mutare (Mută) și aliniere automată din 2 puncte — totul se salvează.",
+    "Buton „Harta 1864 — toată zona”: toate foile odată, cu încărcare doar a zonei vizibile.",
+    "Strat situri arheologice CIMEC/RAN (Patrimoniul Cultural Național) — ca să le vezi și să le eviți.",
+    "Cercetare istorică cu AI: situri reale (Wikidata) evaluate și sortate după relevanță, cu context.",
+    "Relief (umbre de teren ESRI), hărți eHarta, hartă/satelit/teren.",
+    "Urmărire traseu, zone deja scanate, găsiri cu poză, busolă + revenire la mașină, jurnal + statistici.",
+    "Cont + prieteni: trimis obiecte și trasee, locație live, SOS.",
+    "Backup/restaurare pe alt telefon + secțiunea Despre."
+  ] }
+];
+function renderChangelog(){
+  const el = document.getElementById("changelog"); if (!el) return;
+  el.innerHTML = CHANGELOG.map(c => `<div class="clog"><b>Versiunea ${esc(c.v)}</b> <span class="small">· ${esc(c.date)}</span><ul class="cloglist">${c.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`).join("");
+}
 async function backupExport(){
   try{
     const data = { app:"remaps", ver:APP_VER, exported:Date.now(), local:{}, db:{} };
@@ -753,7 +771,7 @@ async function main(){
   $("#btnFind").onclick = openFindForm;
   $("#btnNav").onclick = () => { enableCompass(); show("#panelNav"); updateCompass(); };
   $("#btnJournal").onclick = openJournal;
-  if ($("#btnInfo")) $("#btnInfo").onclick = () => { if ($("#aboutVer")) $("#aboutVer").textContent = APP_VER; show("#panelInfo"); };
+  if ($("#btnInfo")) $("#btnInfo").onclick = () => { if ($("#aboutVer")) $("#aboutVer").textContent = APP_VER; renderChangelog(); show("#panelInfo"); };
   if ($("#btnResearch")) $("#btnResearch").onclick = () => show("#panelResearch");
   if ($("#btnResRun")) $("#btnResRun").onclick = runResearch;
   if ($("#resPopClose")) $("#resPopClose").onclick = hideResPopup;
@@ -840,8 +858,23 @@ async function main(){
     $("#histNote").textContent = label || "Strat aplicat.";
   }
   // foaie scanată ca imagine, așezată pe colțuri geografice (ex. Charta 1864)
+  function buildSheetsArr(){
+    return OWNER_SHEETS.map(s => { const c = loadSheetCfg(s) || {}; return { src: s.src, n: s.n, s: s.s, e: s.e, w: s.w, scale: c.scale || 1, rot: c.rot || 0, offE: c.e || 0, offS: c.so || 0 }; });
+  }
+  function setCombined(on){
+    App.combined = on;
+    if ($("#btnCombined")) $("#btnCombined").classList.toggle("on", on);
+    if (on){
+      App.map.setOverlay(null); App.map.setImageOverlay(null); App.curSheet = null;
+      document.querySelectorAll("#myMapList .on, #histCountry .on").forEach(x => x.classList.remove("on"));
+      overlayBarVis(false);
+      App.map.setSheets(buildSheetsArr()); App.map.setSheetsOpacity(0.8);
+      $("#histNote").textContent = "Harta 1864 completă (toate foile odată).";
+    } else { App.map.setSheets(null); }
+  }
   function applyImgSheet(s){
     Prem.active = null; premRender();
+    if (App.combined) setCombined(false);
     document.querySelectorAll("#histCountry .on").forEach(x => x.classList.remove("on"));
     App.curSheet = s;
     App.map.setImageOverlay({ src: s.src, n: s.n, s: s.s, e: s.e, w: s.w });
@@ -916,6 +949,7 @@ async function main(){
   if ($("#ovRotL")) $("#ovRotL").onclick = () => bumpRot(-0.5);
   if ($("#ovRotR")) $("#ovRotR").onclick = () => bumpRot(0.5);
   if ($("#btnAlign2")) $("#btnAlign2").onclick = () => { hide("#panelLayers"); align2Start(); };
+  if ($("#btnCombined")) $("#btnCombined").onclick = () => { setCombined(!App.combined); toast(App.combined ? "Harta 1864 completă — pornită (toate foile)." : "Harta 1864 completă — oprită."); };
   if ($("#alignCancel")) $("#alignCancel").onclick = () => { align2Cancel(); toast("Aliniere anulată."); };
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;

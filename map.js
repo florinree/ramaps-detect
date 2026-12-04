@@ -42,6 +42,9 @@ const SlippyMap = (() => {
       this.overlayDiv = document.createElement("div");
       this.overlayDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.6";
       el.appendChild(this.overlayDiv);
+      this.sheetsDiv = document.createElement("div");   // strat combinat (toate foile 1864 odată)
+      this.sheetsDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.8";
+      el.appendChild(this.sheetsDiv);
       this.cimecDiv = document.createElement("div");   // strat situri arheologice (CIMEC/RAN), deasupra hărților
       this.cimecDiv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0.9";
       el.appendChild(this.cimecDiv);
@@ -52,6 +55,7 @@ const SlippyMap = (() => {
       this.labelsCache = {}; this.labels = null;
       this.reliefCache = {}; this.relief = null;
       this.cimecCache = {}; this.cimec = null;
+      this.sheetsEls = {}; this.sheets = null;
       this._bindGestures();
       this._resize(); window.addEventListener("resize", () => this._resize());
       requestAnimationFrame(() => { this._resize(); this.render(); });
@@ -189,6 +193,27 @@ const SlippyMap = (() => {
         }
         for (const key in this.labelsCache){ if (!needL[key]) this.labelsCache[key].style.left="-9999px"; }
       }
+      // strat combinat: toate foile 1864 odată (doar cele din zona vizibilă se încarcă)
+      if (this.sheets){
+        const needS = {};
+        for (const sh of this.sheets){
+          const sc = sh.scale || 1;
+          const cLat0 = (sh.n + sh.s) / 2, cLng0 = (sh.e + sh.w) / 2;
+          const mlat = 110574, mlng = 111320 * Math.cos(cLat0 * Math.PI / 180);
+          const cLat = cLat0 - (sh.offS || 0) / mlat;        // reglajul "Mută" per foaie
+          const cLng = cLng0 + (sh.offE || 0) / mlng;
+          const hLat = (sh.n - sh.s) / 2 * sc, hLng = (sh.e - sh.w) / 2 * sc;
+          const nw = this.latLngToScreen(cLat + hLat, cLng - hLng), se = this.latLngToScreen(cLat - hLat, cLng + hLng);
+          if (se.x < -60 || nw.x > this.w + 60 || se.y < -60 || nw.y > this.h + 60) continue;   // în afara ecranului
+          needS[sh.src] = true;
+          let img = this.sheetsEls[sh.src];
+          if (!img){ img = document.createElement("img"); img.alt = ""; img.decoding = "async"; img.style.position = "absolute"; img.onerror = () => { img.style.display = "none"; }; img.src = sh.src; this.sheetsEls[sh.src] = img; this.sheetsDiv.appendChild(img); }
+          img.style.left = nw.x + "px"; img.style.top = nw.y + "px"; img.style.width = (se.x - nw.x) + "px"; img.style.height = (se.y - nw.y) + "px";
+          img.style.transformOrigin = "center center"; img.style.transform = (sh.rot ? "rotate(" + sh.rot + "deg)" : "");
+          img.style.display = "";
+        }
+        for (const src in this.sheetsEls){ if (!needS[src]){ this.sheetsEls[src].remove(); delete this.sheetsEls[src]; } }   // eliberează memoria
+      }
       // strat situri arheologice (CIMEC/RAN) – peste tot, ca să le poți evita
       if (this.cimec){
         const needC = {};
@@ -220,6 +245,8 @@ const SlippyMap = (() => {
     setRelief(fn){ this.relief = fn; if (!fn){ for (const k in this.reliefCache){ this.reliefCache[k].remove(); } this.reliefCache = {}; } this.render(); }
     setCimec(fn){ this.cimec = fn; if (!fn){ for (const k in this.cimecCache){ this.cimecCache[k].remove(); } this.cimecCache = {}; } this.render(); }
     setCimecOpacity(v){ this.cimecDiv.style.opacity = v; }
+    setSheets(arr){ this.sheets = arr || null; for (const k in this.sheetsEls){ this.sheetsEls[k].remove(); } this.sheetsEls = {}; this.render(); }
+    setSheetsOpacity(v){ this.sheetsDiv.style.opacity = v; }
     setReliefOpacity(v){ this.reliefDiv.style.opacity = v; }
     setOverlay(fn){ this.overlay = fn; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
       if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; } this.imgOverlay = null;
