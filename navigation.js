@@ -104,7 +104,7 @@ function startReturn(){
   $("#btnReturn").style.display = "none"; $("#btnReturnStop").style.display = "";
   hide("#panelNav"); App.navTarget = null;
   $("#returnBar").classList.add("show");
-  App.map.render(); toast("Traseu de întoarcere gata. Mergi pe linia mov, la " + off + " m de traseul dus.");
+  App.map.render(); toast("Traseu de întoarcere gata — spre locul unde ai dat start, pe linia mov la " + off + " m de traseul dus.");
 }
 function stopReturn(){
   App.returning = false; App.returnPath = null;
@@ -134,6 +134,7 @@ function markCar(){
 function markStart(){ if (!App.pos){ toast("Aștept GPS…"); return; } App.start = {lat: App.pos.lat, lng: App.pos.lng}; try{ localStorage.setItem("rm_start", JSON.stringify(App.start)); }catch(e){} toast("Punct de plecare marcat aici."); }
 function goToCar(){ if (!requirePlan("car")) return; const c = App.carPos; if (c){ App.goingToCar = true; App.reachedCar = false; navigateTo({lat: c.lat, lng: c.lng, name: "mașină"}); } else { toast("Marchează întâi mașina (🚗)."); } }
 function buildHomeRoute(){
+  // destinația = locul unde ai dat START la detecție (App.start), independent de mașină
   if (!App.pos || !App.start) return null;
   const F = localFrame(App.pos.lat, App.pos.lng);
   const S = F.toXY(App.start.lat, App.start.lng);
