@@ -1,6 +1,7 @@
-const SHELL = "remaps-shell-v37";
+const SHELL = "remaps-shell-v35";
 const APP = ["./","./index.html","./style.css","./map.js","./geo.js","./license.js","./finds.js","./scanning.js","./navigation.js","./social.js","./fflate.min.js","./app.js","./manifest.webmanifest","./icon.svg","./icon-192.png","./icon-512.png"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
+// instalare TOLERANTĂ: dacă un fișier lipsește (ex. nou, neîncărcat încă), nu blocăm tot SW-ul
+self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => Promise.allSettled(APP.map(u => c.add(u)))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== SHELL && !x.startsWith("tiles")).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
