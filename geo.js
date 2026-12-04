@@ -40,9 +40,21 @@ const Geo = (() => {
 
   // ---- GPX ----
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  function buildGPX(finds, sessions){
+  // finds: {lat,lng,note,t,photo?,detail?}; stops: {lat,lng,kind,dur,tStart}
+  function buildGPX(finds, sessions, stops){
     let g = `<?xml version="1.0"?>\n<gpx version="1.1" creator="Remaps">\n`;
-    (finds || []).forEach(f => { g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time></wpt>\n`; });
+    (finds || []).forEach(f => {
+      let ext = "";
+      if (f.photo) ext += `<photo>${f.photo}</photo>`;
+      if (f.detail) ext += `<detail>${esc(f.detail)}</detail>`;
+      g += `  <wpt lat="${f.lat}" lon="${f.lng}"><name>${esc(f.note || "găsire")}</name><time>${new Date(f.t).toISOString()}</time>`
+         + (ext ? `<extensions>${ext}</extensions>` : "") + `</wpt>\n`;
+    });
+    (stops || []).forEach(s => {
+      const lbl = (s.kind === "pauza" ? "Pauză" : "Prospecție") + " " + fmtDur(s.dur);
+      g += `  <wpt lat="${s.lat}" lon="${s.lng}"><name>${esc(lbl)}</name><type>stop-${s.kind}</type>`
+         + `<time>${new Date(s.tStart || Date.now()).toISOString()}</time></wpt>\n`;
+    });
     (sessions || []).forEach((s, i) => {
       g += `  <trk><name>Traseu ${i + 1}</name><trkseg>\n`;
       s.points.forEach(p => { g += `    <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.t).toISOString()}</time></trkpt>\n`; });
@@ -50,17 +62,26 @@ const Geo = (() => {
     });
     g += `</gpx>`; return g;
   }
+  function fmtDur(ms){ const s = Math.round((ms || 0) / 1000); if (s < 90) return s + " sec"; const m = Math.round(s / 60); return m + " min"; }
   function parseGPX(text){
     const doc = new DOMParser().parseFromString(text, "application/xml");
     const points = [...doc.getElementsByTagName("trkpt")].map(n => {
       const tm = n.getElementsByTagName("time")[0];
       return { lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), t: (tm && Date.parse(tm.textContent)) || Date.now() };
     }).filter(p => isFinite(p.lat) && isFinite(p.lng));
-    const waypoints = [...doc.getElementsByTagName("wpt")].map(n => {
-      const nm = n.getElementsByTagName("name")[0];
-      return { lat: +n.getAttribute("lat"), lng: +n.getAttribute("lon"), name: nm ? nm.textContent : "primit" };
-    }).filter(p => isFinite(p.lat) && isFinite(p.lng));
-    return { points, waypoints };
+    const waypoints = [], stops = [];
+    [...doc.getElementsByTagName("wpt")].forEach(n => {
+      const lat = +n.getAttribute("lat"), lng = +n.getAttribute("lon");
+      if (!isFinite(lat) || !isFinite(lng)) return;
+      const gt = t => { const e = n.getElementsByTagName(t)[0]; return e ? e.textContent : ""; };
+      const type = gt("type");
+      if (/^stop-/.test(type)){
+        stops.push({ lat, lng, kind: type.replace("stop-", ""), name: gt("name") || "oprire" });
+      } else {
+        waypoints.push({ lat, lng, name: gt("name") || "primit", photo: gt("photo") || null, detail: gt("detail") || "" });
+      }
+    });
+    return { points, waypoints, stops };
   }
 
   return { watch, clear, dist, bearing, pathLength, buildGPX, parseGPX, get last(){ return state.last; } };

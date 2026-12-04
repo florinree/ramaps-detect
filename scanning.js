@@ -22,9 +22,40 @@ function nearScanned(lat, lng){
 
 function recordPoint(lat, lng, acc){
   const s = App.session, prev = s.points[s.points.length - 1];
-  if (prev){ const d = SlippyMap.distMeters(prev, {lat, lng}); if (d < 1.2) return; s.distance += d; }
-  s.points.push({lat, lng, acc, t: Date.now()});
+  const now = Date.now();
+  if (prev){
+    const d = SlippyMap.distMeters(prev, {lat, lng});
+    // stai pe loc: nu adăuga puncte dese, dar ține minte CÂND ai ajuns în punct
+    if (d < 1.2){ prev.tLast = now; return; }
+    s.distance += d;
+  }
+  s.points.push({lat, lng, acc, t: now, tLast: now});
   if (s.points.length % 10 === 0) DB.put("sessions", s);
+}
+
+// Detectează opririle pe traseu: cât timp ai stat într-un loc (rază ~8 m).
+// >30 sec = prospecție (ai căutat acolo), >5 min = pauză. Întoarce lista.
+function detectDwells(points){
+  const R = 8, MIN_PROSPECT = 30000, MIN_PAUSE = 300000;
+  const out = []; if (!points || points.length < 1) return out;
+  let i = 0;
+  while (i < points.length){
+    const a = points[i];
+    let sumLat = a.lat, sumLng = a.lng, n = 1, j = i + 1;
+    const tStart = a.t;
+    let tEnd = (a.tLast || a.t);
+    while (j < points.length && SlippyMap.distMeters(a, points[j]) <= R){
+      sumLat += points[j].lat; sumLng += points[j].lng; n++;
+      tEnd = (points[j].tLast || points[j].t);
+      j++;
+    }
+    const dur = tEnd - tStart;
+    if (dur >= MIN_PROSPECT){
+      out.push({ lat: sumLat / n, lng: sumLng / n, dur, tStart, kind: dur >= MIN_PAUSE ? "pauza" : "prospectie" });
+    }
+    i = Math.max(j, i + 1);
+  }
+  return out;
 }
 
 function checkProximity(lat, lng){
@@ -45,6 +76,7 @@ function checkProximity(lat, lng){
 async function toggleScan(){
   if (App.scanning){
     App.scanning = false; const s = App.session; s.end = Date.now();
+    s.stops = detectDwells(s.points);
     if (Net.token) pushLoc(false);
     if (can("save_tracks")){
       await DB.put("sessions", s);
@@ -78,4 +110,4 @@ function releaseWake(){ try{ App.wakeLock && App.wakeLock.release(); App.wakeLoc
 document.addEventListener("visibilitychange", () => { if (App.scanning && document.visibilityState === "visible" && !App.wakeLock) requestWake(); });
 
 
-const Scan = { toggleScan, setScanUI, recordPoint, addToGrid, cellKey, nearScanned };
+const Scan = { toggleScan, setScanUI, recordPoint, addToGrid, cellKey, nearScanned, detectDwells };

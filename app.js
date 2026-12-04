@@ -299,12 +299,32 @@ function draw(g){
       g.fillText("🚗", sp.x, sp.y); g.restore();
     }
   }
-  // găsiri
+  // opriri pe traseu (prospecție / pauză) — din toate sesiunile + cea curentă
+  App._stopHit = [];
+  const allStops = [];
+  App.sessions.forEach(s => (s.stops || []).forEach(st => allStops.push(st)));
+  if (App.session && App.session.stops) App.session.stops.forEach(st => allStops.push(st));
+  allStops.forEach(st => {
+    const p = m.latLngToScreen(st.lat, st.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
+    const pause = st.kind === "pauza";
+    g.save();
+    g.fillStyle = pause ? "rgba(255,90,90,.92)" : "rgba(255,170,40,.92)";
+    g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 10, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "11px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(pause ? "⏸" : "⏱", p.x, p.y + 0.5);
+    g.restore();
+    App._stopHit.push({ x: p.x, y: p.y, r: 14, st });
+  });
+  // găsiri (apasă → poză + detalii)
+  App._findHit = [];
   App.finds.forEach(f => {
     const p = m.latLngToScreen(f.lat, f.lng); if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
     g.fillStyle = "#ffcf33"; g.strokeStyle = "#5a4a00"; g.lineWidth = 2;
     g.beginPath(); g.arc(p.x, p.y - 10, 7, 0, 7); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x, p.y + 4); g.lineTo(p.x + 6, p.y - 6); g.closePath(); g.fill(); g.stroke();
+    if (f.photo){ g.fillStyle = "#1a1a1a"; g.font = "9px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("📷", p.x, p.y - 10); }
+    App._findHit.push({ x: p.x, y: p.y - 8, r: 14, f });
   });
   // ținta de navigare
   if (App.navTarget){ const p = m.latLngToScreen(App.navTarget.lat, App.navTarget.lng); g.strokeStyle = "#ff4d6d"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 10, 12, 0, 7); g.stroke(); }
@@ -362,8 +382,47 @@ function openJournal(){
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-function buildGPX(){ return Geo.buildGPX(App.finds, App.sessions); }
+function collectStops(){ const a = []; App.sessions.forEach(s => (s.stops || []).forEach(x => a.push(x))); if (App.session && App.session.stops) App.session.stops.forEach(x => a.push(x)); return a; }
+function buildGPX(){ return Geo.buildGPX(App.finds, App.sessions, collectStops()); }
 function exportGPX(){ download("remaps.gpx", buildGPX(), "application/gpx+xml"); }
+// micșorează o poză (dataURL) pentru trimitere, ca traseul să nu fie prea mare
+function smallPhoto(dataURL, maxPx, q){
+  return new Promise(res => {
+    if (!dataURL){ res(null); return; }
+    const img = new Image();
+    img.onload = () => {
+      try{
+        const sc = Math.min(1, (maxPx || 720) / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL("image/jpeg", q || 0.6));
+      }catch(e){ res(dataURL); }
+    };
+    img.onerror = () => res(dataURL);
+    img.src = dataURL;
+  });
+}
+// GPX pentru TRIMITERE: pozele incluse, dar micșorate (ca prietenul să le vadă).
+// Adaptează mărimea după câte poze sunt și, dacă tot depășește 2MB, renunță la poze.
+async function buildGPXForSend(){
+  const stops = collectStops();
+  const nPhoto = App.finds.filter(f => f.photo).length;
+  const maxPx = nPhoto > 12 ? 480 : (nPhoto > 6 ? 600 : 720);
+  const q = nPhoto > 12 ? 0.5 : 0.6;
+  const finds = [];
+  for (const f of App.finds){
+    finds.push({ lat: f.lat, lng: f.lng, note: f.note, t: f.t,
+      photo: f.photo ? await smallPhoto(f.photo, maxPx, q) : null,
+      detail: f.detail || "" });
+  }
+  let gpx = Geo.buildGPX(finds, App.sessions, stops);
+  if (gpx.length > 1900000){ // prea mare: trimite fără poze
+    const noPhoto = finds.map(f => ({ ...f, photo: null }));
+    gpx = Geo.buildGPX(noPhoto, App.sessions, stops);
+    toast("Pozele sunt prea multe/mari — trimit traseul fără poze.");
+  }
+  return gpx;
+}
 async function shareTrack(){
   const gpx = buildGPX();
   if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
@@ -386,16 +445,18 @@ async function importTrackText(text){
   try{
     const parsed = Geo.parseGPX(text);
     const pts = parsed.points;
-    const wpts = parsed.waypoints.map(w => ({id: uid(), lat: w.lat, lng: w.lng, t: Date.now(), note: (w.name || "primit") + " (primit)", photo: null, imported: true}));
-    if (!pts.length && !wpts.length){ toast("Fișierul nu conține traseu."); return; }
+    const stops = parsed.stops || [];
+    const wpts = parsed.waypoints.map(w => ({id: uid(), lat: w.lat, lng: w.lng, t: Date.now(), note: (w.name || "primit") + " (primit)", photo: w.photo || null, detail: w.detail || "", imported: true}));
+    if (!pts.length && !wpts.length && !stops.length){ toast("Fișierul nu conține traseu."); return; }
     let dist = Geo.pathLength(pts);
-    if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
+    if (pts.length){ const sess = {id: uid(), start: pts[0].t, end: pts[pts.length - 1].t, points: pts, distance: dist, imported: true, stops}; await DB.put("sessions", sess); App.sessions.push(sess); sess.points.forEach(pp => addToGrid(pp.lat, pp.lng)); }
+    else if (stops.length){ const sess = {id: uid(), start: Date.now(), end: Date.now(), points: [], distance: 0, imported: true, stops}; await DB.put("sessions", sess); App.sessions.push(sess); }
     for (const w of wpts){ await DB.put("finds", w); App.finds.push(w); }
     App.map.render();
     if (pts.length) App.map.setView(pts[0].lat, pts[0].lng, 16);
     else if (wpts.length) App.map.setView(wpts[0].lat, wpts[0].lng, 16);
     hide("#panelJournal");
-    toast("Traseu importat: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : ""));
+    toast("Traseu importat: " + fmtLen(dist) + (wpts.length ? ", " + wpts.length + " obiecte" : "") + (stops.length ? ", " + stops.length + " opriri" : ""));
   }catch(err){ toast("Nu pot citi fișierul (format necunoscut)."); }
 }
 function exportCSV(){
@@ -627,6 +688,30 @@ function showResPopup(x){
   pop.style.display = "block";
 }
 function hideResPopup(){ const p = $("#resPopup"); if (p) p.style.display = "none"; }
+function showFindPopup(f){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body || !f) return;
+  const when = f.t ? new Date(f.t).toLocaleString() : "";
+  const note = (f.note || "obiect").replace(/\s*\(primit\)\s*$/, "");
+  body.innerHTML = `<div class="resh"><b>${esc(note)}</b></div>
+    <div class="small">${when ? when + " · " : ""}${(+f.lat).toFixed(5)}, ${(+f.lng).toFixed(5)}${f.imported ? " · primit" : ""}</div>
+    ${f.detail ? `<div class="small" style="margin-top:4px">${esc(f.detail)}</div>` : ""}
+    ${f.photo
+      ? `<img class="zoomable" src="${f.photo}" style="margin-top:8px;max-width:100%;max-height:46vh;border-radius:6px;display:block">
+         <div class="small" style="margin-top:4px;opacity:.7">apasă pe poză pentru mărire</div>`
+      : `<div class="small" style="margin-top:8px;opacity:.7">(fără poză)</div>`}`;
+  pop.style.display = "block";
+}
+function showStopPopup(st){
+  const pop = $("#resPopup"), body = $("#resPopBody"); if (!pop || !body || !st) return;
+  const pause = st.kind === "pauza";
+  const secs = Math.round((st.dur || 0) / 1000);
+  const dur = secs < 90 ? secs + " secunde" : Math.round(secs / 60) + " minute";
+  body.innerHTML = `<div class="resh"><b>${pause ? "⏸ Pauză" : "⏱ Prospecție"}</b></div>
+    <div class="small">Ai stat aici ~${dur}.</div>
+    <div class="small" style="margin-top:4px">${pause ? "Pauză (peste 5 min pe loc)." : "Zonă căutată atent (peste 30 sec pe loc)."}</div>
+    <div class="small" style="margin-top:4px">${(+st.lat).toFixed(5)}, ${(+st.lng).toFixed(5)}</div>`;
+  pop.style.display = "block";
+}
 function drawResearch(g){
   const m = App.map, w = m.w, h = m.h; App._resHit = [];
   if (!App.research || !App.research.length) return;
@@ -761,6 +846,16 @@ async function main(){
   App.map.on("move", () => { App.follow = false; });
   App.map.on("tap", e => {
     if (Align2.on){ align2Tap(e.latlng); return; }
+    // găsiri (poză + detalii) — prioritate la atingere
+    if (App._findHit && App._findHit.length){
+      const hit = App._findHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 8);
+      if (hit){ showFindPopup(hit.f); return; }
+    }
+    // opriri pe traseu (prospecție / pauză)
+    if (App._stopHit && App._stopHit.length){
+      const hit = App._stopHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 8);
+      if (hit){ showStopPopup(hit.st); return; }
+    }
     if (App._resHit && App._resHit.length){
       const hit = App._resHit.find(hb => Math.hypot(hb.x - e.x, hb.y - e.y) <= hb.r + 6);
       if (hit){ const x = (App.research || []).find(r => r.idx === hit.idx); if (x) showResPopup(x); }

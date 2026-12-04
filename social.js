@@ -144,7 +144,7 @@ function openFriend(name){
 }
 function sendTrackTo(to){
   if (!App.sessions.length){ toast("Nu ai niciun traseu salvat încă."); return; }
-  _sendTrack = buildGPX(); doSendTrack(to);
+  doSendTrack(to);
 }
 function pickFindFor(to){
   if (!App.finds.length){ toast("Nu ai obiecte salvate."); return; }
@@ -161,7 +161,7 @@ function pickFindFor(to){
 function offerSendAfterStop(){
   if (!Net.token || !Net.friends || !Net.friends.length) return;   // doar dacă ai prieteni în cont
   if (!App.sessions.length) return;                                 // traseul e deja salvat în Jurnal
-  _sendTrack = buildGPX(); _sendFind = null;
+  _sendFind = null;
   if ($("#sendTitle")) $("#sendTitle").textContent = "Traseu salvat ✓";
   $("#sendNote").textContent = "E salvat în Jurnal. Vrei să-l trimiți și unui prieten?";
   $("#sendWho").innerHTML = Net.friends.map(u => `<button class="primary" style="margin-top:6px" data-to="${esc(u)}">📤 Trimite lui ${esc(u)}</button>`).join("")
@@ -171,9 +171,11 @@ function offerSendAfterStop(){
 }
 async function doSendTrack(to){
   if (!requirePlan("send_tracks")) return;
-  if (!_sendTrack) return;
-  try{ await api("/sendtrack", "POST", { to, note: "traseu", gpx: _sendTrack });
-    hide("#panelSend"); toast("Traseu trimis către " + to + "."); _sendTrack = null;
+  try{
+    toast("Pregătesc traseul (poze)…");
+    const gpx = await buildGPXForSend();
+    await api("/sendtrack", "POST", { to, note: "traseu", gpx });
+    hide("#panelSend"); toast("Traseu trimis către " + to + ".");
   }catch(e){ toast(e.message); }
 }
 function sendMessageTo(to){
