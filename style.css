@@ -126,10 +126,10 @@ textarea{width:100%;background:#0a0c10;color:var(--text);border:1px solid var(--
 #blendBar .ovbtn.ovmove{background:#7a33d0;border:1px solid #c06bff;color:#fff;font-weight:700;font-size:15px;padding:9px 15px;white-space:nowrap}
 #blendBar .ovbtn.ovmove.on{background:#c06bff;border-color:#fff;box-shadow:0 0 0 3px rgba(192,107,255,.45)}
 /* cât e bara de suprapunere deschisă, coboară butoanele din stânga ca să nu se suprapună cu ea */
-body.ovon #btnSos{top:calc(env(safe-area-inset-top) + 152px)}
-body.ovon #btnNet{top:calc(env(safe-area-inset-top) + 212px)}
-body.ovon #btnCar{top:calc(env(safe-area-inset-top) + 272px)}
-body.ovon #btnToCar{top:calc(env(safe-area-inset-top) + 332px)}
+body.ovon #btnSos{top:calc(env(safe-area-inset-top) + 192px)}
+body.ovon #btnNet{top:calc(env(safe-area-inset-top) + 252px)}
+body.ovon #btnCar{top:calc(env(safe-area-inset-top) + 312px)}
+body.ovon #btnToCar{top:calc(env(safe-area-inset-top) + 372px)}
 .payt{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}
 .paycard{flex:1;min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
 .paycard.best{border-color:#c06bff;box-shadow:0 0 0 2px rgba(192,107,255,.25)}

@@ -533,7 +533,7 @@ function overlayBarVis(on){
 }
 // poziția + mărimea unei foi-imagine, salvate per foaie (rămân la reîncărcare)
 function sheetCfgKey(s){ return "rm_sheet_" + (s && s.name ? s.name : "") + "_v" + ((s && s.ver) || 1); }
-function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; localStorage.setItem(sheetCfgKey(s), JSON.stringify({scale:App.map.imgScale, e:App.map.overlayOff.e, so:App.map.overlayOff.s})); }catch(e){} }
+function saveSheetCfg(){ try{ const s=App.curSheet; if(!s||!App.map) return; localStorage.setItem(sheetCfgKey(s), JSON.stringify({scale:App.map.imgScale, rot:App.map.imgRot, e:App.map.overlayOff.e, so:App.map.overlayOff.s})); }catch(e){} }
 function loadSheetCfg(s){ try{ return JSON.parse(localStorage.getItem(sheetCfgKey(s)) || "null"); }catch(e){ return null; } }
 function updateScaleReadout(){ const el=document.getElementById("ovScaleV"); if(el) el.textContent = Math.round(((App.map&&App.map.imgScale)||1)*100) + "%"; }
 
@@ -712,7 +712,7 @@ async function main(){
     App.curSheet = s;
     App.map.setImageOverlay({ src: s.src, n: s.n, s: s.s, e: s.e, w: s.w });
     const cfg = loadSheetCfg(s);
-    if (cfg){ App.map.imgScale = cfg.scale || 1; App.map.overlayOff = { e: cfg.e || 0, s: cfg.so || 0 }; App.map.render(); }
+    if (cfg){ App.map.imgScale = cfg.scale || 1; App.map.imgRot = cfg.rot || 0; App.map.overlayOff = { e: cfg.e || 0, s: cfg.so || 0 }; App.map.render(); }
     updateScaleReadout();
     overlayBarVis(true); syncBlend();
     if (s.n != null && !cfg) App.map.setView((s.n + s.s) / 2, (s.e + s.w) / 2);
@@ -771,12 +771,16 @@ async function main(){
   $("#histOp").oninput = e => setBlend(+e.target.value);
   $("#blend").oninput = e => setBlend(+e.target.value);
   $("#ovMove").onclick = () => { if (!requirePlan("overlay")) return; const on = !App.map.alignMode; App.map.setAlign(on); $("#ovMove").classList.toggle("on", on); if (!on) saveSheetCfg(); toast(on ? "Trage cu degetul ca să muți harta veche. Apasă din nou ca să blochezi (se salvează)." : "Poziția salvată."); };
-  $("#ovReset").onclick = () => { App.map.resetOverlayOffset(); if (App.map.imgOverlay){ App.map.setImageScale(1); updateScaleReadout(); saveSheetCfg(); } toast("Poziția și mărimea resetate."); };
+  $("#ovReset").onclick = () => { App.map.resetOverlayOffset(); if (App.map.imgOverlay){ App.map.setImageScale(1); App.map.setImageRotate(0); updateScaleReadout(); saveSheetCfg(); } toast("Poziția, mărimea și rotația resetate."); };
   // reglaj fin de mărime (scară) pentru foile-imagine (ex. Charta 1864)
   const SCL_STEP = 0.01;
   function bumpScale(f){ if (!App.map.imgOverlay){ toast("Mărimea se reglează doar la hărțile tale scanate (ex. Potlogi 1864)."); return; } App.map.setImageScale((App.map.imgScale || 1) * f); updateScaleReadout(); saveSheetCfg(); }
   if ($("#ovSmaller")) $("#ovSmaller").onclick = () => bumpScale(1 - SCL_STEP);
   if ($("#ovBigger")) $("#ovBigger").onclick = () => bumpScale(1 + SCL_STEP);
+  // rotație fină (corectează înclinarea scanării)
+  function bumpRot(d){ if (!App.map.imgOverlay){ toast("Rotația se reglează doar la hărțile tale scanate."); return; } App.map.setImageRotate((App.map.imgRot || 0) + d); saveSheetCfg(); }
+  if ($("#ovRotL")) $("#ovRotL").onclick = () => bumpRot(-0.5);
+  if ($("#ovRotR")) $("#ovRotR").onclick = () => bumpRot(0.5);
   $("#offset").oninput = e => $("#offV").textContent = (+e.target.value).toFixed(1) + " m";
   $("#btnReturn").onclick = startReturn; $("#btnReturnStop").onclick = stopReturn;
   $("#navStart").onclick = markStart; $("#navHome").onclick = startHome; $("#navHomeStop").onclick = stopHome;

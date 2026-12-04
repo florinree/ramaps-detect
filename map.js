@@ -45,7 +45,7 @@ const SlippyMap = (() => {
       this.canvas = document.createElement("canvas");
       this.canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
       el.appendChild(this.canvas);
-      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.imgOverlay = null; this._imgEl = null; this.imgScale = 1; this.overlayOff = {e:0, s:0}; this.alignMode = false;
+      this.tileCache = {}; this.ovCache = {}; this.overlay = null; this.imgOverlay = null; this._imgEl = null; this.imgScale = 1; this.imgRot = 0; this.overlayOff = {e:0, s:0}; this.alignMode = false;
       this.labelsCache = {}; this.labels = null;
       this.reliefCache = {}; this.relief = null;
       this._bindGestures();
@@ -154,6 +154,8 @@ const SlippyMap = (() => {
         const nw = this.latLngToScreen(cLat + hLat, cLng - hLng), se = this.latLngToScreen(cLat - hLat, cLng + hLng);
         this._imgEl.style.left = nw.x + "px"; this._imgEl.style.top = nw.y + "px";
         this._imgEl.style.width = (se.x - nw.x) + "px"; this._imgEl.style.height = (se.y - nw.y) + "px";
+        this._imgEl.style.transformOrigin = "center center";
+        this._imgEl.style.transform = (this.imgRot ? "rotate(" + this.imgRot + "deg)" : "");
         const mppI = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, z);
         this.overlayDiv.style.transform = "translate(" + (this.overlayOff.e / mppI) + "px," + (this.overlayOff.s / mppI) + "px)";
       }
@@ -207,7 +209,7 @@ const SlippyMap = (() => {
     setImageOverlay(o){
       this.overlay = null; for (const k in this.ovCache){ this.ovCache[k].remove(); } this.ovCache = {};
       if (this._imgEl){ this._imgEl.remove(); this._imgEl = null; }
-      this.imgOverlay = o || null; this.imgScale = 1; this.overlayOff = {e:0, s:0}; this.overlayDiv.style.transform = "";
+      this.imgOverlay = o || null; this.imgScale = 1; this.imgRot = 0; this.overlayOff = {e:0, s:0}; this.overlayDiv.style.transform = "";
       if (o){
         const im = document.createElement("img");
         im.alt = ""; im.decoding = "async"; im.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
@@ -218,6 +220,7 @@ const SlippyMap = (() => {
     }
     setOverlayOpacity(v){ this.overlayDiv.style.opacity = v; }
     setImageScale(v){ this.imgScale = v > 0 ? v : 1; this.render(); }
+    setImageRotate(d){ this.imgRot = d || 0; this.render(); }
     setOverlayOffset(e, s){ this.overlayOff = {e: e || 0, s: s || 0}; this.render(); }
     moveOverlayBy(dx, dy){ const mpp = 156543.03392 * Math.cos(this.center.lat * Math.PI / 180) / Math.pow(2, this.z); this.overlayOff.e += dx * mpp; this.overlayOff.s += dy * mpp; this.render(); }
     resetOverlayOffset(){ this.overlayOff = {e:0, s:0}; this.render(); }
